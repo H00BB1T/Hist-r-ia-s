@@ -1,0 +1,211 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Parent/guardian account with plan tier, weekly usage counters, and parental settings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the guardian" },
+        "displayName": { "type": "string", "description": "Guardian display name" },
+        "email": { "type": "string", "description": "Guardian email address (private)" },
+        "planTier": { "type": "string", "enum": ["FREE", "PREMIUM", "PREMIUM_PLUS"] },
+        "weeklyStoriesUsed": { "type": "integer" },
+        "weeklyImagesUsed": { "type": "integer" },
+        "weeklyNarrationsUsed": { "type": "integer" },
+        "weeklyExportsUsed": { "type": "integer" },
+        "extraImageCredits": { "type": "integer" },
+        "weekResetEpochMs": { "type": "integer" },
+        "parentalPinHash": { "type": "string" },
+        "allowCommunityPublishing": { "type": "boolean" },
+        "allowChildPublicBrowsing": { "type": "boolean" },
+        "lgpdConsentAccepted": { "type": "boolean" },
+        "activeChildId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": [
+        "userId", "displayName", "email", "planTier",
+        "weeklyStoriesUsed", "weeklyImagesUsed", "weeklyNarrationsUsed",
+        "weeklyExportsUsed", "extraImageCredits", "weekResetEpochMs",
+        "allowCommunityPublishing", "allowChildPublicBrowsing",
+        "lgpdConsentAccepted", "createdAt", "updatedAt"
+      ]
+    },
+    "ChildProfile": {
+      "title": "ChildProfile",
+      "description": "Child reading profile linked to a guardian account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "ageGroup": { "type": "string", "enum": ["AGE_3_5", "AGE_6_8", "AGE_9_12"] },
+        "avatarColor": { "type": "string" },
+        "favoriteGenre": { "type": "string" },
+        "safeModeStrict": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "ageGroup", "avatarColor", "favoriteGenre", "safeModeStrict", "createdAt", "updatedAt"]
+    },
+    "Story": {
+      "title": "Story",
+      "description": "Personalized AI-generated children's story in the user's private library.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "childId": { "type": "string" },
+        "title": { "type": "string" },
+        "summary": { "type": "string" },
+        "prompt": { "type": "string" },
+        "ageGroup": { "type": "string", "enum": ["AGE_3_5", "AGE_6_8", "AGE_9_12"] },
+        "genre": { "type": "string" },
+        "length": { "type": "string", "enum": ["SHORT", "MEDIUM", "LONG"] },
+        "visualStyle": { "type": "string" },
+        "characterNames": { "type": "string" },
+        "moralTheme": { "type": "string" },
+        "chapters": { "type": "array" },
+        "imagePaths": { "type": "array" },
+        "published": { "type": "boolean" },
+        "publishedStoryId": { "type": "string" },
+        "favorite": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "childId", "title", "summary", "prompt", "ageGroup",
+        "genre", "length", "visualStyle", "characterNames", "moralTheme",
+        "chapters", "imagePaths", "published", "publishedStoryId",
+        "favorite", "createdAt", "updatedAt"
+      ]
+    },
+    "AccountTransaction": {
+      "title": "AccountTransaction",
+      "description": "Subscription, credit pack, or rewarded credit ledger entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["PLAN_UPGRADE", "PLAN_DOWNGRADE", "CREDIT_PACK", "REWARDED_CREDIT", "PLAN_CANCEL"] },
+        "description": { "type": "string" },
+        "amountBrl": { "type": "number" },
+        "creditsDelta": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "description", "amountBrl", "creditsDelta", "createdAt"]
+    },
+    "PublicStory": {
+      "title": "PublicStory",
+      "description": "Moderated story shared in the community library without child PII.",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string" },
+        "authorLabel": { "type": "string" },
+        "title": { "type": "string" },
+        "summary": { "type": "string" },
+        "prompt": { "type": "string" },
+        "ageGroup": { "type": "string", "enum": ["AGE_3_5", "AGE_6_8", "AGE_9_12"] },
+        "genre": { "type": "string" },
+        "visualStyle": { "type": "string" },
+        "chapters": { "type": "array" },
+        "likesCount": { "type": "integer" },
+        "favoritesCount": { "type": "integer" },
+        "ratingSum": { "type": "integer" },
+        "ratingCount": { "type": "integer" },
+        "moderationStatus": { "type": "string", "enum": ["APPROVED", "PENDING_REVIEW", "REMOVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorUid", "authorLabel", "title", "summary", "prompt", "ageGroup",
+        "genre", "visualStyle", "chapters", "likesCount", "favoritesCount",
+        "ratingSum", "ratingCount", "moderationStatus", "createdAt", "updatedAt"
+      ]
+    },
+    "StoryReaction": {
+      "title": "StoryReaction",
+      "description": "Per-user like, favorite, and rating state for a public story.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "liked": { "type": "boolean" },
+        "favorited": { "type": "boolean" },
+        "rating": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "liked", "favorited", "rating", "updatedAt"]
+    },
+    "ContentReport": {
+      "title": "ContentReport",
+      "description": "Abuse or inappropriate content report submitted by a user.",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string" },
+        "storyId": { "type": "string" },
+        "storyTitle": { "type": "string" },
+        "reason": { "type": "string" },
+        "details": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "REVIEWED", "DISMISSED", "REMOVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterUid", "storyId", "storyTitle", "reason", "details", "status", "createdAt", "updatedAt"]
+    },
+    "RemotePlanConfig": {
+      "title": "RemotePlanConfig",
+      "description": "Dynamic plan limits configurable from the Admin Dashboard.",
+      "type": "object",
+      "properties": {
+        "freeWeeklyStories": { "type": "integer" },
+        "freeWeeklyImages": { "type": "integer" },
+        "freeWeeklyNarrations": { "type": "integer" },
+        "freeWeeklyExports": { "type": "integer" },
+        "premiumWeeklyStories": { "type": "integer" },
+        "premiumWeeklyImages": { "type": "integer" },
+        "premiumWeeklyNarrations": { "type": "integer" },
+        "premiumPlusWeeklyStories": { "type": "integer" },
+        "premiumPlusWeeklyImages": { "type": "integer" },
+        "premiumPlusWeeklyNarrations": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "freeWeeklyStories", "freeWeeklyImages", "freeWeeklyNarrations", "freeWeeklyExports",
+        "premiumWeeklyStories", "premiumWeeklyImages", "premiumWeeklyNarrations",
+        "premiumPlusWeeklyStories", "premiumPlusWeeklyImages", "premiumPlusWeeklyNarrations",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private guardian account document"
+    },
+    "/users/{userId}/children/{childId}": {
+      "schema": { "$ref": "#/entities/ChildProfile" },
+      "description": "Child profiles linked to guardian"
+    },
+    "/users/{userId}/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/Story" },
+      "description": "Private stories in guardian/child library"
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/AccountTransaction" },
+      "description": "Subscription and credit transactions"
+    },
+    "/public_stories/{storyId}": {
+      "schema": { "$ref": "#/entities/PublicStory" },
+      "description": "Moderated public community stories"
+    },
+    "/public_stories/{storyId}/reactions/{reactionUid}": {
+      "schema": { "$ref": "#/entities/StoryReaction" },
+      "description": "Per-user reactions on public stories"
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ContentReport" },
+      "description": "Community content moderation reports"
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/RemotePlanConfig" },
+      "description": "Dynamic app configuration managed by admins"
+    }
+  }
+}

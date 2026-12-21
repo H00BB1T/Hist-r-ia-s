@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">Histór\'IA\'s</string>
+    <string name="admob_app_id">ca-app-pub-1977922985912479~7181619775</string>
+    <string name="admob_story_interstitial_id">ca-app-pub-1977922985912479/2126246988</string>
+    <string name="admob_image_rewarded_id">ca-app-pub-1977922985912479/8393794941</string>
+</resources>
