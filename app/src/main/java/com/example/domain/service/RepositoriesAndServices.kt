@@ -12,11 +12,14 @@ import com.example.domain.model.GeneratedStoryResult
 import com.example.domain.model.InteractiveSoundType
 import com.example.domain.model.MagicWordDefinition
 import com.example.domain.model.NarrationVoicePreset
+import com.example.domain.model.ParentVoiceRecording
 import com.example.domain.model.PlanTier
 import com.example.domain.model.PublicStory
 import com.example.domain.model.RemotePlanConfig
 import com.example.domain.model.ReportStatus
+import com.example.domain.model.SavedCharacter
 import com.example.domain.model.Story
+import com.example.domain.model.StoryBranchChoice
 import com.example.domain.model.StoryGenerationRequest
 import com.example.domain.model.StoryQuizResult
 import com.example.domain.model.StoryReaction
@@ -187,6 +190,16 @@ interface StoryCompanionAi {
         story: Story,
         maxCount: Int
     ): Result<List<StorySoundCue>> = Result.success(emptyList())
+
+    suspend fun suggestBranchChoices(
+        story: Story,
+        chapterIndex: Int
+    ): Result<List<StoryBranchChoice>> = Result.success(emptyList())
+
+    suspend fun generateBranchChapter(
+        story: Story,
+        choice: StoryBranchChoice
+    ): Result<String> = Result.failure(UnsupportedOperationException("Indisponível no momento."))
 }
 
 interface StorySoundPlayer {
@@ -202,6 +215,40 @@ interface StorySoundCuesRepository {
     suspend fun replaceForStory(storyId: String, cues: List<StorySoundCue>)
     suspend fun deleteCue(storyId: String, cueId: String)
     suspend fun clearForStory(storyId: String)
+}
+
+data class ParentVoicePlaybackState(
+    val isRecording: Boolean = false,
+    val recordingTargetKey: String? = null,
+    val recordingSeconds: Int = 0,
+    val isPlaying: Boolean = false,
+    val playingKey: String? = null,
+    val playbackPositionSec: Int = 0,
+    val playbackDurationSec: Int = 0,
+    val errorMessage: String? = null
+)
+
+interface ParentVoiceEngine {
+    val state: StateFlow<ParentVoicePlaybackState>
+    fun startRecording(storageKey: String): Result<String>
+    fun stopRecording(): Result<Pair<String, Int>>
+    fun cancelRecording()
+    fun playRecording(storageKey: String, filePath: String)
+    fun stopPlayback()
+    fun deleteFile(filePath: String)
+    fun release()
+}
+
+interface ParentVoiceRepository {
+    val allRecordings: Flow<Map<String, ParentVoiceRecording>>
+    suspend fun saveRecording(recording: ParentVoiceRecording)
+    suspend fun deleteRecording(storageKey: String)
+}
+
+interface CharacterVaultRepository {
+    val characters: Flow<List<SavedCharacter>>
+    suspend fun upsertCharacter(character: SavedCharacter)
+    suspend fun deleteCharacter(characterId: String)
 }
 
 data class NarrationPlaybackState(

@@ -290,3 +290,173 @@ test("Reports & Admin security: spoofed admin email rejected, verified admin all
     })
   );
 });
+
+test("Characters, sound_cues, and achievements are isolated to guardian owner and enforce schema", async () => {
+  const now = new Date(Date.now() - 3000);
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+  const aliceCharRef = aliceDb.collection("users").doc(ALICE_UID).collection("characters").doc("char_pipoca");
+  const bobCharRef = bobDb.collection("users").doc(ALICE_UID).collection("characters").doc("char_pipoca");
+  await assertSucceeds(
+    aliceCharRef.set({
+      userId: ALICE_UID,
+      name: "Pipoca",
+      speciesOrRole: "Coelhinho explorador",
+      appearance: "Pelinho amarelo e mochila vermelha",
+      personality: "Curioso e gentil",
+      catchphrase: "Orelhas atentas, lá vou eu!",
+      createdAtEpochMs: Date.now(),
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(aliceCharRef.update({ personality: "Corajoso", updatedAt: new Date(Date.now() - 1000) }));
+  await assertFails(aliceCharRef.update({ userId: BOB_UID, updatedAt: new Date(Date.now() - 1000) }));
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("characters").doc("char_bad").set({
+      userId: ALICE_UID,
+      name: "Inválido",
+      speciesOrRole: "",
+      appearance: "",
+      personality: "",
+      catchphrase: "",
+      createdAtEpochMs: Date.now(),
+      extraField: "hack",
+      updatedAt: now,
+    })
+  );
+  await assertFails(bobCharRef.get());
+  await assertFails(bobCharRef.delete());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("characters").get());
+
+  const aliceCuesRef = aliceDb.collection("users").doc(ALICE_UID).collection("sound_cues").doc("story_1");
+  await assertSucceeds(
+    aliceCuesRef.set({
+      userId: ALICE_UID,
+      storyId: "story_1",
+      cues: [
+        {
+          id: "cue_1",
+          storyId: "story_1",
+          chapterIndex: 0,
+          sentenceIndex: 0,
+          soundType: "SPARKLE",
+          label: "Brilho Mágico",
+          triggerPhrase: "Era uma vez",
+        },
+      ],
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(aliceCuesRef.get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("sound_cues").doc("story_1").get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("sound_cues").get());
+
+  const aliceAchRef = aliceDb.collection("users").doc(ALICE_UID).collection("achievements").doc("child_1");
+  await assertSucceeds(
+    aliceAchRef.set({
+      userId: ALICE_UID,
+      childKey: "child_1",
+      completedStoryIds: ["story_1"],
+      quizCompletedStoryIds: ["story_1"],
+      exploredWords: ["coragem", "estrela"],
+      narrationSessionsCount: 2,
+      sequelsCreatedCount: 1,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(aliceAchRef.update({ sequelsCreatedCount: 2, updatedAt: new Date(Date.now() - 1000) }));
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("achievements").doc("child_1").get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("achievements").get());
+
+  await assertSucceeds(aliceCharRef.delete());
+  await assertSucceeds(aliceCuesRef.delete());
+  await assertSucceeds(aliceAchRef.delete());
+});
+
+
+test("Characters, sound_cues, and achievements are isolated to guardian owner and enforce schema", async () => {
+  const now = new Date(Date.now() - 3000);
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+  const aliceCharRef = aliceDb.collection("users").doc(ALICE_UID).collection("characters").doc("char_pipoca");
+  const bobCharRef = bobDb.collection("users").doc(ALICE_UID).collection("characters").doc("char_pipoca");
+  await assertSucceeds(
+    aliceCharRef.set({
+      userId: ALICE_UID,
+      name: "Pipoca",
+      speciesOrRole: "Coelhinho explorador",
+      appearance: "Pelinho amarelo e mochila vermelha",
+      personality: "Curioso e gentil",
+      catchphrase: "Orelhas atentas, lá vou eu!",
+      createdAtEpochMs: Date.now(),
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(aliceCharRef.update({ personality: "Corajoso", updatedAt: new Date(Date.now() - 1000) }));
+  await assertFails(aliceCharRef.update({ userId: BOB_UID, updatedAt: new Date(Date.now() - 1000) }));
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("characters").doc("char_bad").set({
+      userId: ALICE_UID,
+      name: "Inválido",
+      speciesOrRole: "",
+      appearance: "",
+      personality: "",
+      catchphrase: "",
+      createdAtEpochMs: Date.now(),
+      extraField: "hack",
+      updatedAt: now,
+    })
+  );
+  await assertFails(bobCharRef.get());
+  await assertFails(bobCharRef.delete());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("characters").get());
+
+  const aliceCuesRef = aliceDb.collection("users").doc(ALICE_UID).collection("sound_cues").doc("story_1");
+  await assertSucceeds(
+    aliceCuesRef.set({
+      userId: ALICE_UID,
+      storyId: "story_1",
+      cues: [
+        {
+          id: "cue_1",
+          storyId: "story_1",
+          chapterIndex: 0,
+          sentenceIndex: 0,
+          soundType: "SPARKLE",
+          label: "Brilho Mágico",
+          triggerPhrase: "Era uma vez",
+        },
+      ],
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(aliceCuesRef.get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("sound_cues").doc("story_1").get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("sound_cues").get());
+
+  const aliceAchRef = aliceDb.collection("users").doc(ALICE_UID).collection("achievements").doc("child_1");
+  await assertSucceeds(
+    aliceAchRef.set({
+      userId: ALICE_UID,
+      childKey: "child_1",
+      completedStoryIds: ["story_1"],
+      quizCompletedStoryIds: ["story_1"],
+      exploredWords: ["coragem", "estrela"],
+      narrationSessionsCount: 2,
+      sequelsCreatedCount: 1,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(aliceAchRef.update({ sequelsCreatedCount: 2, updatedAt: new Date(Date.now() - 1000) }));
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("achievements").doc("child_1").get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("achievements").get());
+
+  await assertSucceeds(aliceCharRef.delete());
+  await assertSucceeds(aliceCuesRef.delete());
+  await assertSucceeds(aliceAchRef.delete());
+});
+

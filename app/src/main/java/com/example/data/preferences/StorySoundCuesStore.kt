@@ -19,12 +19,42 @@ private val Context.soundCuesDataStore: DataStore<Preferences> by preferencesDat
 class StorySoundCuesStore(private val context: Context) : StorySoundCuesRepository {
     private object Keys {
         val CUES_JSON = stringPreferencesKey("story_sound_cues_json")
+        fun migratedKey(userId: String) = androidx.datastore.preferences.core.booleanPreferencesKey("cloud_migrated_$userId")
     }
 
     override val allSoundCues: Flow<Map<String, List<StorySoundCue>>> =
         context.soundCuesDataStore.data.map { prefs ->
             decodeAll(prefs[Keys.CUES_JSON].orEmpty())
         }
+
+    suspend fun getAllOnce(): Map<String, List<StorySoundCue>> {
+        var result: Map<String, List<StorySoundCue>> = emptyMap()
+        context.soundCuesDataStore.edit { prefs ->
+            result = decodeAll(prefs[Keys.CUES_JSON].orEmpty())
+        }
+        return result
+    }
+
+    suspend fun replaceAll(map: Map<String, List<StorySoundCue>>) {
+        context.soundCuesDataStore.edit { prefs ->
+            val normalized = map.mapValues { (_, list) -> sortCues(list) }.filterValues { it.isNotEmpty() }
+            prefs[Keys.CUES_JSON] = encodeAll(normalized)
+        }
+    }
+
+    suspend fun isCloudMigrated(userId: String): Boolean {
+        var done = false
+        context.soundCuesDataStore.edit { prefs ->
+            done = prefs[Keys.migratedKey(userId)] ?: false
+        }
+        return done
+    }
+
+    suspend fun markCloudMigrated(userId: String) {
+        context.soundCuesDataStore.edit { prefs ->
+            prefs[Keys.migratedKey(userId)] = true
+        }
+    }
 
     override suspend fun addCue(cue: StorySoundCue) {
         if (cue.storyId.isBlank()) return

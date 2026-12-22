@@ -222,7 +222,7 @@ fun PlansAndCreditsScreen(
                     else MaterialTheme.colorScheme.surfaceVariant
                 )
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -244,17 +244,32 @@ fun PlansAndCreditsScreen(
                     )
                     PlanBullet(
                         if (quota.requiresRewardedAdForSounds) {
-                            "Até ${quota.maxInteractiveSoundsPerStory} sons interativos por história (com anúncio)"
+                            "${quota.maxInteractiveSoundsPerStory} sons por história (com anúncio)"
                         } else {
-                            "Até ${quota.maxInteractiveSoundsPerStory} sons interativos por história sem anúncios"
+                            "${quota.maxInteractiveSoundsPerStory} sons por história sem anúncios"
                         }
                     )
+                    PlanBullet(
+                        when {
+                            quota.maxParentRecordings == 0 -> "Voz dos Pais (exclusivo pago)"
+                            quota.maxParentRecordings < 0 -> "Voz dos Pais ilimitada (uso justo)"
+                            else -> "Voz dos Pais: até ${quota.maxParentRecordings} gravações"
+                        }
+                    )
+                    PlanBullet(
+                        if (quota.maxBranchChoicesPerStory == 0) {
+                            "Escolha o Caminho (exclusivo pago)"
+                        } else {
+                            "Escolha o Caminho: ${quota.maxBranchChoicesPerStory}/história"
+                        }
+                    )
+                    PlanBullet("Baú de Personagens: até ${quota.maxSavedCharacters} heróis")
                     if (tier == PlanTier.FREE) {
-                        PlanBullet("Exibe anúncio familiar ao criar histórias")
-                        PlanBullet("Ilustrações e extras além da cota via anúncios")
+                        PlanBullet("Anúncio familiar ao criar histórias")
+                        PlanBullet("Extras além da cota via anúncios")
                     } else {
-                        PlanBullet("Criação de histórias 100% sem anúncios")
-                        PlanBullet("Se exceder as ilustrações da semana, libere extras com anúncios")
+                        PlanBullet("Criação 100% sem anúncios")
+                        PlanBullet("Ilustrações extras opcionais via anúncio")
                     }
 
                     Spacer(modifier = Modifier.height(4.dp))
@@ -502,7 +517,7 @@ fun ParentalAndAdminScreen(
     state: HistoriasMainUiState,
     bedtimeDarkMode: Boolean,
     readerFontScale: Float,
-    adTestModeEnabled: Boolean = true,
+    adTestModeEnabled: Boolean = BuildConfig.DEBUG,
     isTestingAd: Boolean = false,
     onToggleBedtimeMode: (Boolean) -> Unit,
     onChangeReaderFontScale: (Float) -> Unit,
@@ -826,7 +841,7 @@ fun ParentalAndAdminScreen(
             onDismissRequest = { showDeleteDialog = false },
             title = { Text("Excluir Conta Permanentemente?") },
             text = {
-                Text("Esta ação remove todos os perfis infantis, histórias privadas e histórico de créditos conforme a LGPD, sem possibilidade de reversão.")
+                Text("Esta ação remove todos os perfis infantis, histórias privadas, personagens salvos, sons, figurinhas e histórico de créditos conforme a LGPD, sem possibilidade de reversão.")
             },
             confirmButton = {
                 Button(
@@ -853,8 +868,10 @@ fun ParentalAndAdminScreen(
                 Text(
                     "1. Coleta mínima: apenas conta Google do responsável e apelido/faixa etária dos perfis infantis.\n" +
                         "2. Zero anúncios personalizados para crianças e zero mensagens privadas entre usuários.\n" +
-                        "3. Filtros automáticos bloqueiam PII e temas inadequados antes da geração e publicação.\n" +
-                        "4. Exclusão imediata garantida pelo Painel Parental (Art. 18 LGPD)."
+                        "3. Microfone opcional (Voz dos Pais): gravações ficam salvas de forma privada apenas neste aparelho, nunca enviadas ou compartilhadas.\n" +
+                        "4. Personagens fixos, sons interativos e figurinhas sincronizam de forma privada na conta do responsável.\n" +
+                        "5. Filtros automáticos bloqueiam PII e temas inadequados antes da geração e publicação.\n" +
+                        "6. Exclusão imediata garantida pelo Painel Parental (Art. 18 LGPD)."
                 )
             },
             confirmButton = {

@@ -398,7 +398,7 @@ fun AddSoundCueDialog(
     var customLabel by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("Todos") }
 
-    val categories = remember { listOf("Todos", "Magia", "Natureza", "Animais", "Ação") }
+    val categories = remember { listOf("Todos", "Magia", "Natureza", "Animais", "Ação", "Aventura") }
     val filteredSounds = remember(selectedCategory) {
         if (selectedCategory == "Todos") InteractiveSoundType.entries
         else InteractiveSoundType.entries.filter { it.categoryPt == selectedCategory }

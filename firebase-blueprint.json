@@ -172,6 +172,50 @@
         "premiumPlusWeeklyStories", "premiumPlusWeeklyImages", "premiumPlusWeeklyNarrations",
         "updatedAt"
       ]
+    },
+    "SavedCharacter": {
+      "title": "SavedCharacter",
+      "description": "Recurring character saved in the guardian's character vault",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "speciesOrRole": { "type": "string" },
+        "appearance": { "type": "string" },
+        "personality": { "type": "string" },
+        "catchphrase": { "type": "string" },
+        "createdAtEpochMs": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "speciesOrRole", "appearance", "personality", "catchphrase", "createdAtEpochMs", "updatedAt"]
+    },
+    "StorySoundCues": {
+      "title": "StorySoundCues",
+      "description": "Interactive sound effects attached to chapters/sentences of a story",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "storyId": { "type": "string" },
+        "cues": { "type": "array", "items": { "type": "object" } },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "storyId", "cues", "updatedAt"]
+    },
+    "ReadingAchievements": {
+      "title": "ReadingAchievements",
+      "description": "Sticker album and reading progress per child profile",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "childKey": { "type": "string" },
+        "completedStoryIds": { "type": "array", "items": { "type": "string" } },
+        "quizCompletedStoryIds": { "type": "array", "items": { "type": "string" } },
+        "exploredWords": { "type": "array", "items": { "type": "string" } },
+        "narrationSessionsCount": { "type": "integer" },
+        "sequelsCreatedCount": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "childKey", "completedStoryIds", "quizCompletedStoryIds", "exploredWords", "narrationSessionsCount", "sequelsCreatedCount", "updatedAt"]
     }
   },
   "firestore": {
@@ -190,6 +234,18 @@
     "/users/{userId}/transactions/{txId}": {
       "schema": { "$ref": "#/entities/AccountTransaction" },
       "description": "Subscription and credit transactions"
+    },
+    "/users/{userId}/characters/{characterId}": {
+      "schema": { "$ref": "#/entities/SavedCharacter" },
+      "description": "Synced recurring characters in the guardian's vault"
+    },
+    "/users/{userId}/sound_cues/{storyId}": {
+      "schema": { "$ref": "#/entities/StorySoundCues" },
+      "description": "Synced interactive sound cues per story"
+    },
+    "/users/{userId}/achievements/{childKey}": {
+      "schema": { "$ref": "#/entities/ReadingAchievements" },
+      "description": "Synced sticker album and reading progress per child profile"
     },
     "/public_stories/{storyId}": {
       "schema": { "$ref": "#/entities/PublicStory" },

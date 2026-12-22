@@ -8,6 +8,7 @@ import com.example.data.firebase.FirebaseAccountRepository
 import com.example.data.preferences.ReadingAchievementsRepository
 import com.example.domain.model.AccountTransaction
 import com.example.domain.model.AgeGroup
+import com.example.domain.model.CharacterVaultQuotaCheck
 import com.example.domain.model.ChildAchievementProgress
 import com.example.domain.model.ChildProfile
 import com.example.domain.model.ContentReport
@@ -16,12 +17,17 @@ import com.example.domain.model.ExportPageFormat
 import com.example.domain.model.InteractiveSoundType
 import com.example.domain.model.MagicWordDefinition
 import com.example.domain.model.NarrationVoicePreset
+import com.example.domain.model.ParentVoiceQuotaCheck
+import com.example.domain.model.ParentVoiceRecording
 import com.example.domain.model.PlanTier
 import com.example.domain.model.PublicStory
 import com.example.domain.model.RemotePlanConfig
 import com.example.domain.model.ReportStatus
+import com.example.domain.model.SavedCharacter
 import com.example.domain.model.SoundCueQuotaCheck
 import com.example.domain.model.Story
+import com.example.domain.model.StoryBranchChoice
+import com.example.domain.model.StoryBranchQuotaCheck
 import com.example.domain.model.StoryGenerationRequest
 import com.example.domain.model.StoryGenre
 import com.example.domain.model.StoryLength
@@ -37,8 +43,12 @@ import com.example.domain.service.AiIllustrationGenerator
 import com.example.domain.service.AiStoryGenerator
 import com.example.domain.service.BillingPurchaseEvent
 import com.example.domain.service.BillingUiSnapshot
+import com.example.domain.service.CharacterVaultRepository
 import com.example.domain.service.CommunityRepository
 import com.example.domain.service.NarrationPlaybackState
+import com.example.domain.service.ParentVoiceEngine
+import com.example.domain.service.ParentVoicePlaybackState
+import com.example.domain.service.ParentVoiceRepository
 import com.example.domain.service.PlayBillingService
 import com.example.domain.service.QuotaAndPlanPolicy
 import com.example.domain.service.QuotaCheckResult
@@ -169,6 +179,15 @@ data class InteractiveSoundsUiState(
     val isShowingAd: Boolean = false
 )
 
+data class StoryBranchUiState(
+    val storyId: String? = null,
+    val isLoadingChoices: Boolean = false,
+    val isGeneratingChapter: Boolean = false,
+    val choices: List<StoryBranchChoice> = emptyList(),
+    val branchesAddedByStory: Map<String, Int> = emptyMap(),
+    val errorMessage: String? = null
+)
+
 data class HistoriasMainUiState(
     val account: UserAccount? = null,
     val children: List<ChildProfile> = emptyList(),
@@ -224,7 +243,10 @@ class HistoriasViewModel(
     private val companionAi: StoryCompanionAi? = null,
     private val achievementsRepo: ReadingAchievementsRepository? = null,
     private val soundCuesRepo: StorySoundCuesRepository? = null,
-    private val soundPlayer: StorySoundPlayer? = null
+    private val soundPlayer: StorySoundPlayer? = null,
+    private val parentVoiceRepo: ParentVoiceRepository? = null,
+    private val parentVoiceEngine: ParentVoiceEngine? = null,
+    private val characterVaultRepo: CharacterVaultRepository? = null
 ) : ViewModel() {
 
     companion object {
@@ -268,6 +290,33 @@ class HistoriasViewModel(
 
     private val _fallbackPlayingCueId = MutableStateFlow<String?>(null)
     val playingSoundCueId: StateFlow<String?> = soundPlayer?.playingCueId ?: _fallbackPlayingCueId.asStateFlow()
+
+    private val _inMemoryParentRecordings = MutableStateFlow<Map<String, ParentVoiceRecording>>(emptyMap())
+    val parentRecordings: StateFlow<Map<String, ParentVoiceRecording>> =
+        (parentVoiceRepo?.allRecordings ?: _inMemoryParentRecordings)
+            .safeToResult(emptyMap())
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = emptyMap()
+            )
+
+    private val _fallbackParentVoiceState = MutableStateFlow(ParentVoicePlaybackState())
+    val parentVoiceState: StateFlow<ParentVoicePlaybackState> =
+        parentVoiceEngine?.state ?: _fallbackParentVoiceState.asStateFlow()
+
+    private val _branchState = MutableStateFlow(StoryBranchUiState())
+    val branchState: StateFlow<StoryBranchUiState> = _branchState.asStateFlow()
+
+    private val _inMemoryCharacters = MutableStateFlow<List<SavedCharacter>>(emptyList())
+    val savedCharacters: StateFlow<List<SavedCharacter>> =
+        (characterVaultRepo?.characters ?: _inMemoryCharacters)
+            .safeToResult(emptyList())
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = emptyList()
+            )
 
     private var narratingStoryId: String? = null
     private var lastAutoPlayedSoundKey: String? = null
@@ -1964,10 +2013,269 @@ class HistoriasViewModel(
         }
     }
 
+    fun startParentVoiceRecording(story: Story, chapterIndex: Int) {
+        val currentData = (uiState.value as? UiState.Success)?.data ?: return
+        val tier = currentData.account?.tierEnum ?: PlanTier.FREE
+        val key = "${story.id}_ch$chapterIndex"
+        val isReplacing = parentRecordings.value.containsKey(key)
+        when (val check = QuotaAndPlanPolicy.canRecordParentVoice(tier, parentRecordings.value.size, isReplacing, currentData.planConfig)) {
+            ParentVoiceQuotaCheck.RequiresPaidPlan -> {
+                _errorMessage.value = "A Voz dos Pais está disponível nos planos Premium (até 5 gravações) e Premium Plus (ilimitadas)."
+                return
+            }
+            is ParentVoiceQuotaCheck.LimitReached -> {
+                _errorMessage.value = "Limite de ${check.limit} gravações atingido no plano ${check.tier.displayName}. Exclua uma antiga ou faça upgrade para Premium Plus!"
+                return
+            }
+            ParentVoiceQuotaCheck.Allowed -> Unit
+        }
+        narrator.stop()
+        parentVoiceEngine?.startRecording(key)
+            ?.onFailure { e -> _errorMessage.value = e.localizedMessage ?: "Não foi possível gravar áudio agora." }
+    }
+
+    fun stopAndSaveParentVoiceRecording(story: Story, chapterIndex: Int, recordedByLabel: String) {
+        val engine = parentVoiceEngine ?: return
+        val key = "${story.id}_ch$chapterIndex"
+        val previousPath = parentRecordings.value[key]?.filePath
+        engine.stopRecording()
+            .onSuccess { (path, durationSec) ->
+                if (!previousPath.isNullOrBlank() && previousPath != path) {
+                    engine.deleteFile(previousPath)
+                }
+                val rec = ParentVoiceRecording(
+                    storyId = story.id,
+                    chapterIndex = chapterIndex,
+                    filePath = path,
+                    durationSec = durationSec.coerceAtLeast(1),
+                    recordedByLabel = recordedByLabel.ifBlank { "Mamãe/Papai" }
+                )
+                viewModelScope.launch {
+                    if (parentVoiceRepo != null) {
+                        parentVoiceRepo.saveRecording(rec)
+                    } else {
+                        _inMemoryParentRecordings.update { it + (rec.storageKey to rec) }
+                    }
+                    _snackbarMessage.value = "Voz de ${rec.recordedByLabel} salva no capítulo ${chapterIndex + 1}!"
+                }
+            }
+            .onFailure { e ->
+                _errorMessage.value = e.localizedMessage ?: "Não foi possível salvar a gravação."
+            }
+    }
+
+    fun cancelParentVoiceRecording() {
+        parentVoiceEngine?.cancelRecording()
+    }
+
+    fun playParentVoiceRecording(recording: ParentVoiceRecording) {
+        narrator.stop()
+        parentVoiceEngine?.playRecording(recording.storageKey, recording.filePath)
+    }
+
+    fun stopParentVoicePlayback() {
+        parentVoiceEngine?.stopPlayback()
+    }
+
+    fun deleteParentVoiceRecording(recording: ParentVoiceRecording) {
+        if (parentVoiceState.value.playingKey == recording.storageKey) {
+            parentVoiceEngine?.stopPlayback()
+        }
+        parentVoiceEngine?.deleteFile(recording.filePath)
+        viewModelScope.launch {
+            if (parentVoiceRepo != null) {
+                parentVoiceRepo.deleteRecording(recording.storageKey)
+            } else {
+                _inMemoryParentRecordings.update { it - recording.storageKey }
+            }
+            _snackbarMessage.value = "Gravação removida."
+        }
+    }
+
+    fun requestBranchChoices(story: Story, chapterIndex: Int) {
+        val currentData = (uiState.value as? UiState.Success)?.data ?: return
+        val tier = currentData.account?.tierEnum ?: PlanTier.FREE
+        val addedCount = _branchState.value.branchesAddedByStory[story.id] ?: 0
+        when (val check = QuotaAndPlanPolicy.canUseStoryBranch(tier, addedCount, currentData.planConfig)) {
+            StoryBranchQuotaCheck.RequiresPaidPlan -> {
+                _errorMessage.value = "Escolha o Caminho está disponível nos planos Premium (até 3 escolhas/história) e Premium Plus (até 6)."
+                return
+            }
+            is StoryBranchQuotaCheck.LimitReached -> {
+                _errorMessage.value = "Limite de ${check.limit} escolhas interativas atingido nesta história no plano ${check.tier.displayName}."
+                return
+            }
+            StoryBranchQuotaCheck.Allowed -> Unit
+        }
+        val service = companionAi
+        if (service == null) {
+            _errorMessage.value = "IA de caminhos indisponível no momento."
+            return
+        }
+        viewModelScope.launch {
+            _branchState.update {
+                it.copy(
+                    storyId = story.id,
+                    isLoadingChoices = true,
+                    choices = emptyList(),
+                    errorMessage = null
+                )
+            }
+            service.suggestBranchChoices(story, chapterIndex)
+                .onSuccess { options ->
+                    _branchState.update {
+                        it.copy(
+                            storyId = story.id,
+                            isLoadingChoices = false,
+                            choices = options,
+                            errorMessage = if (options.isEmpty()) "A IA não trouxe caminhos agora. Tente de novo." else null
+                        )
+                    }
+                }
+                .onFailure { e ->
+                    _branchState.update {
+                        it.copy(
+                            isLoadingChoices = false,
+                            errorMessage = e.localizedMessage ?: "Não foi possível gerar os caminhos."
+                        )
+                    }
+                }
+        }
+    }
+
+    fun selectStoryBranch(
+        story: Story,
+        choice: StoryBranchChoice,
+        onNewChapterReady: (Int) -> Unit
+    ) {
+        val service = companionAi ?: return
+        viewModelScope.launch {
+            _branchState.update { it.copy(isGeneratingChapter = true, errorMessage = null) }
+            service.generateBranchChapter(story, choice)
+                .onSuccess { newChapterText ->
+                    val updatedChapters = story.chapters + newChapterText
+                    val updatedImages = story.imagePaths + ""
+                    val updatedStory = story.copy(
+                        chapters = updatedChapters,
+                        imagePaths = updatedImages
+                    )
+                    storyRepo.updateStory(currentUserId, updatedStory)
+                        .onSuccess {
+                            val newIndex = updatedChapters.lastIndex
+                            _branchState.update { st ->
+                                val nextCount = (st.branchesAddedByStory[story.id] ?: 0) + 1
+                                st.copy(
+                                    storyId = story.id,
+                                    isGeneratingChapter = false,
+                                    choices = emptyList(),
+                                    branchesAddedByStory = st.branchesAddedByStory + (story.id to nextCount)
+                                )
+                            }
+                            _snackbarMessage.value = "Novo capítulo criado: '${choice.label}'!"
+                            onNewChapterReady(newIndex)
+                        }
+                        .onFailure { e ->
+                            _branchState.update { it.copy(isGeneratingChapter = false) }
+                            _errorMessage.value = e.localizedMessage ?: "Erro ao salvar o novo capítulo."
+                        }
+                }
+                .onFailure { e ->
+                    _branchState.update {
+                        it.copy(
+                            isGeneratingChapter = false,
+                            errorMessage = e.localizedMessage ?: "Não foi possível escrever o próximo capítulo."
+                        )
+                    }
+                }
+        }
+    }
+
+    fun clearBranchChoices() {
+        _branchState.update { it.copy(choices = emptyList(), errorMessage = null) }
+    }
+
+    fun saveCharacter(character: SavedCharacter): Boolean {
+        val currentData = (uiState.value as? UiState.Success)?.data ?: return false
+        val tier = currentData.account?.tierEnum ?: PlanTier.FREE
+        val existing = savedCharacters.value
+        val isEditing = existing.any { it.id == character.id }
+        if (!isEditing) {
+            when (val check = QuotaAndPlanPolicy.canSaveCharacter(tier, existing.size, currentData.planConfig)) {
+                is CharacterVaultQuotaCheck.LimitReached -> {
+                    _errorMessage.value = when (tier) {
+                        PlanTier.FREE -> "Limite de ${check.limit} heróis no Baú do plano Gratuito. Assine Premium (10) ou Premium Plus (30)!"
+                        PlanTier.PREMIUM -> "Limite de ${check.limit} heróis no Premium. Faça upgrade para o Premium Plus (até 30)!"
+                        PlanTier.PREMIUM_PLUS -> "Limite máximo de ${check.limit} heróis atingido."
+                    }
+                    return false
+                }
+                CharacterVaultQuotaCheck.Allowed -> Unit
+            }
+        }
+        viewModelScope.launch {
+            if (characterVaultRepo != null) {
+                characterVaultRepo.upsertCharacter(character)
+            } else {
+                _inMemoryCharacters.update { list ->
+                    val idx = list.indexOfFirst { it.id == character.id }
+                    if (idx >= 0) list.toMutableList().apply { set(idx, character) }
+                    else listOf(character) + list
+                }
+            }
+            _snackbarMessage.value = "${character.name} salvo no Baú de Personagens!"
+        }
+        return true
+    }
+
+    fun deleteCharacter(characterId: String) {
+        viewModelScope.launch {
+            if (characterVaultRepo != null) {
+                characterVaultRepo.deleteCharacter(characterId)
+            } else {
+                _inMemoryCharacters.update { list -> list.filterNot { it.id == characterId } }
+            }
+            _snackbarMessage.value = "Personagem removido do Baú."
+        }
+    }
+
+    fun applyCharacterToDraft(character: SavedCharacter) {
+        _draft.update { d ->
+            val currentNames = d.characterNames.trim()
+            val mergedNames = when {
+                currentNames.isBlank() -> character.name
+                currentNames.contains(character.name, ignoreCase = true) -> currentNames
+                else -> "$currentNames, ${character.name}"
+            }
+            val traitBits = listOfNotNull(
+                character.speciesOrRole.takeIf { it.isNotBlank() },
+                character.personality.takeIf { it.isNotBlank() },
+                character.catchphrase.takeIf { it.isNotBlank() }?.let { "bordão: \"$it\"" }
+            ).joinToString(", ")
+            val mergedTraits = when {
+                d.traits.isBlank() -> traitBits
+                traitBits.isBlank() || d.traits.contains(traitBits) -> d.traits
+                else -> "${d.traits}; $traitBits"
+            }
+            val guideBit = character.toPromptSummary()
+            val mergedGuide = when {
+                d.lastVisualGuide.isBlank() -> guideBit
+                d.lastVisualGuide.contains(character.name, ignoreCase = true) -> d.lastVisualGuide
+                else -> "${d.lastVisualGuide}; $guideBit"
+            }
+            d.copy(
+                characterNames = mergedNames,
+                traits = mergedTraits,
+                lastVisualGuide = mergedGuide
+            )
+        }
+        _snackbarMessage.value = "${character.name} adicionado à sua história!"
+    }
+
     override fun onCleared() {
         super.onCleared()
         batchIllustrationJob?.cancel()
         soundPlayer?.release()
+        parentVoiceEngine?.release()
         narrator.release()
         billingService.release()
     }

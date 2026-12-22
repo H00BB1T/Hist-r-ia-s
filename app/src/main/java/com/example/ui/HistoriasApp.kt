@@ -60,6 +60,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.BuildConfig
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.ads.FamilyAdManager
 import com.example.data.ads.findActivity
@@ -70,10 +72,19 @@ import com.example.data.billing.PlayBillingManager
 import com.example.data.firebase.FirebaseAccountRepository
 import com.example.data.firebase.FirebaseCommunityRepository
 import com.example.data.firebase.FirebaseStoryRepository
+import com.example.data.firebase.SyncedCharacterVaultRepository
+import com.example.data.firebase.SyncedReadingAchievementsRepository
+import com.example.data.firebase.SyncedStorySoundCuesRepository
+import com.example.data.firebase.SyncedCharacterVaultRepository
+import com.example.data.firebase.SyncedReadingAchievementsRepository
+import com.example.data.firebase.SyncedStorySoundCuesRepository
 import com.example.data.media.AndroidStoryNarrator
 import com.example.data.media.InteractiveSoundPlayer
+import com.example.data.media.ParentVoiceManager
 import com.example.data.media.PdfAndImageExporter
+import com.example.data.preferences.CharacterVaultStore
 import com.example.data.preferences.OnboardingPreferences
+import com.example.data.preferences.ParentVoiceStore
 import com.example.data.preferences.ReadingAchievementsStore
 import com.example.data.preferences.StorySoundCuesStore
 import com.example.domain.model.AgeGroup
@@ -81,6 +92,7 @@ import com.example.domain.model.PlanTier
 import com.example.domain.service.QuotaAndPlanPolicy
 import com.example.ui.auth.signOut
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.CharacterVaultScreen
 import com.example.ui.screens.ChildProfilesScreen
 import com.example.ui.screens.CommunityScreen
 import com.example.ui.screens.CreateStoryScreen
@@ -114,6 +126,7 @@ object HistoriasRoutes {
     const val CHILD_PROFILES = "child_profiles"
     const val PLANS = "plans"
     const val STICKERS = "stickers"
+    const val CHARACTER_VAULT = "character_vault"
 }
 
 private enum class TopLevelTab(
@@ -167,7 +180,7 @@ fun HistoriasAppRoot() {
     val bedtimeDarkMode by prefs.bedtimeDarkMode.collectAsStateWithLifecycle(initialValue = false)
     val readerFontScale by prefs.readerFontScale.collectAsStateWithLifecycle(initialValue = 1.0f)
     val preferredAgeGroup by prefs.preferredAgeGroup.collectAsStateWithLifecycle(initialValue = AgeGroup.AGE_6_8)
-    val adTestModeEnabled by prefs.adTestModeEnabled.collectAsStateWithLifecycle(initialValue = true)
+    val adTestModeEnabled by prefs.adTestModeEnabled.collectAsStateWithLifecycle(initialValue = BuildConfig.DEBUG)
     val scope = rememberCoroutineScope()
 
     var showSplash by remember { mutableStateOf(true) }
@@ -289,9 +302,24 @@ private fun AuthenticatedHistoriasContent(
                     billingService = PlayBillingManager(app),
                     initialPreferredAgeGroup = initialPreferredAgeGroup,
                     companionAi = GeminiStoryCompanionAi(),
-                    achievementsRepo = ReadingAchievementsStore(app),
-                    soundCuesRepo = StorySoundCuesStore(app),
-                    soundPlayer = InteractiveSoundPlayer(app)
+                    achievementsRepo = SyncedReadingAchievementsRepository(
+                        userId = user.uid,
+                        db = db,
+                        local = ReadingAchievementsStore(app)
+                    ),
+                    soundCuesRepo = SyncedStorySoundCuesRepository(
+                        userId = user.uid,
+                        db = db,
+                        local = StorySoundCuesStore(app)
+                    ),
+                    soundPlayer = InteractiveSoundPlayer(app),
+                    parentVoiceRepo = ParentVoiceStore(app),
+                    parentVoiceEngine = ParentVoiceManager(app),
+                    characterVaultRepo = SyncedCharacterVaultRepository(
+                        userId = user.uid,
+                        db = db,
+                        local = CharacterVaultStore(app)
+                    )
                 )
             }
         }
@@ -310,6 +338,10 @@ private fun AuthenticatedHistoriasContent(
     val soundCuesByStory by viewModel.soundCuesByStory.collectAsStateWithLifecycle()
     val playingSoundCueId by viewModel.playingSoundCueId.collectAsStateWithLifecycle()
     val soundsUiState by viewModel.soundsUiState.collectAsStateWithLifecycle()
+    val parentRecordings by viewModel.parentRecordings.collectAsStateWithLifecycle()
+    val parentVoiceState by viewModel.parentVoiceState.collectAsStateWithLifecycle()
+    val branchState by viewModel.branchState.collectAsStateWithLifecycle()
+    val savedCharacters by viewModel.savedCharacters.collectAsStateWithLifecycle()
 
     val navController = rememberNavController()
     val navBackStack by navController.currentBackStackEntryAsState()
@@ -432,7 +464,9 @@ private fun AuthenticatedHistoriasContent(
                                             },
                                             onOpenPlans = { navController.navigate(HistoriasRoutes.PLANS) },
                                             onUnlockImagesWithAds = viewModel::openEarnExtraImagesDialog,
-                                            onOpenStickers = { navController.navigate(HistoriasRoutes.STICKERS) }
+                                            onOpenStickers = { navController.navigate(HistoriasRoutes.STICKERS) },
+                                            onOpenCharacterVault = { navController.navigate(HistoriasRoutes.CHARACTER_VAULT) },
+                                            savedCharactersCount = savedCharacters.size
                                         )
                                     }
                                     composable(HistoriasRoutes.CREATE) {
@@ -446,7 +480,10 @@ private fun AuthenticatedHistoriasContent(
                                                     navController.navigate(HistoriasRoutes.READER)
                                                 }
                                             },
-                                            onClearContinuation = viewModel::clearContinuation
+                                            onClearContinuation = viewModel::clearContinuation,
+                                            savedCharacters = savedCharacters,
+                                            onPickCharacter = viewModel::applyCharacterToDraft,
+                                            onOpenCharacterVault = { navController.navigate(HistoriasRoutes.CHARACTER_VAULT) }
                                         )
                                     }
                                     composable(HistoriasRoutes.READER) {
@@ -513,7 +550,38 @@ private fun AuthenticatedHistoriasContent(
                                             onConfirmSoundAd = {
                                                 viewModel.confirmSoundRewardedAd(activity)
                                             },
-                                            onDismissSoundAd = viewModel::dismissSoundAdDialog
+                                            onDismissSoundAd = viewModel::dismissSoundAdDialog,
+                                            parentRecordings = parentRecordings,
+                                            parentVoiceState = parentVoiceState,
+                                            maxParentRecordings = QuotaAndPlanPolicy.quotaForTier(activeTier, data.planConfig).maxParentRecordings,
+                                            onStartParentRecording = viewModel::startParentVoiceRecording,
+                                            onStopParentRecording = viewModel::stopAndSaveParentVoiceRecording,
+                                            onCancelParentRecording = viewModel::cancelParentVoiceRecording,
+                                            onPlayParentRecording = viewModel::playParentVoiceRecording,
+                                            onStopParentPlayback = viewModel::stopParentVoicePlayback,
+                                            onDeleteParentRecording = viewModel::deleteParentVoiceRecording,
+                                            branchState = branchState,
+                                            maxBranchesPerStory = QuotaAndPlanPolicy.quotaForTier(activeTier, data.planConfig).maxBranchChoicesPerStory,
+                                            onRequestBranchChoices = viewModel::requestBranchChoices,
+                                            onSelectStoryBranch = viewModel::selectStoryBranch,
+                                            onOpenPlans = { navController.navigate(HistoriasRoutes.PLANS) }
+                                        )
+                                    }
+                                    composable(HistoriasRoutes.CHARACTER_VAULT) {
+                                        BackHandler { navController.popBackStack() }
+                                        val activeTier = data.account?.tierEnum ?: PlanTier.FREE
+                                        CharacterVaultScreen(
+                                            characters = savedCharacters,
+                                            planTier = activeTier,
+                                            maxCharacters = QuotaAndPlanPolicy.quotaForTier(activeTier, data.planConfig).maxSavedCharacters,
+                                            onSaveCharacter = viewModel::saveCharacter,
+                                            onDeleteCharacter = viewModel::deleteCharacter,
+                                            onUseInNewStory = { character ->
+                                                viewModel.applyCharacterToDraft(character)
+                                                navigateToTopLevelTab(navController, HistoriasRoutes.CREATE)
+                                            },
+                                            onOpenPlans = { navController.navigate(HistoriasRoutes.PLANS) },
+                                            onBack = { navController.popBackStack() }
                                         )
                                     }
                                     composable(HistoriasRoutes.STICKERS) {

@@ -101,6 +101,114 @@ enum class InteractiveSoundType(
         categoryPt = "Ação",
         emoji = "💓",
         promptHint = "mistério, surpresa, coração batendo antes de abrir algo"
+    ),
+    FAIRY_DUST(
+        labelPt = "Pó de Fada",
+        categoryPt = "Magia",
+        emoji = "🧚",
+        promptHint = "fada, pozinho brilhante, asas mágicas, brilho no ar"
+    ),
+    MAGIC_PORTAL(
+        labelPt = "Portal Mágico",
+        categoryPt = "Magia",
+        emoji = "🌀",
+        promptHint = "portal, viagem no tempo, teletransporte, passagem secreta"
+    ),
+    TREASURE_FANFARE(
+        labelPt = "Fanfarra de Vitória",
+        categoryPt = "Magia",
+        emoji = "🏆",
+        promptHint = "tesouro encontrado, vitória, festa, prêmio, final triunfante"
+    ),
+    CAMPFIRE(
+        labelPt = "Fogueira",
+        categoryPt = "Natureza",
+        emoji = "🔥",
+        promptHint = "acampamento, fogueira, lareira, noite quentinha contando histórias"
+    ),
+    CRICKETS_NIGHT(
+        labelPt = "Grilos à Noite",
+        categoryPt = "Natureza",
+        emoji = "🌙",
+        promptHint = "noite tranquila, campo, jardim à noite, estrela cadente, hora de dormir"
+    ),
+    SNOW_CRUNCH(
+        labelPt = "Passos na Neve",
+        categoryPt = "Natureza",
+        emoji = "❄️",
+        promptHint = "neve, inverno, gelo, caminhar na montanha nevada"
+    ),
+    FROG_CROAK(
+        labelPt = "Sapo na Lagoa",
+        categoryPt = "Animais",
+        emoji = "🐸",
+        promptHint = "sapo, rã, lagoa, vitória-régia, brejo"
+    ),
+    ROOSTER_CROW(
+        labelPt = "Galo da Manhã",
+        categoryPt = "Animais",
+        emoji = "🐓",
+        promptHint = "galo, amanhecer, fazenda, acordar cedo, sol nascendo"
+    ),
+    LION_ROAR(
+        labelPt = "Rugido Amigável",
+        categoryPt = "Animais",
+        emoji = "🦁",
+        promptHint = "leão, savana, rei da floresta, rugido"
+    ),
+    DUCK_QUACK(
+        labelPt = "Quack do Pato",
+        categoryPt = "Animais",
+        emoji = "🦆",
+        promptHint = "pato, patinho, lago, parque"
+    ),
+    HORSE_GALLOP(
+        labelPt = "Galope",
+        categoryPt = "Animais",
+        emoji = "🐴",
+        promptHint = "cavalo, pônei, unicórnio, galopar, carruagem"
+    ),
+    BOING_JUMP(
+        labelPt = "Pulo Mola",
+        categoryPt = "Ação",
+        emoji = "🤸",
+        promptHint = "pular bem alto, salto divertido, quicar, cama elástica"
+    ),
+    SLIDE_WHISTLE(
+        labelPt = "Assobio Divertido",
+        categoryPt = "Ação",
+        emoji = "😙",
+        promptHint = "escorregar, subir e descer, momento cômico, travessura"
+    ),
+    APPLAUSE(
+        labelPt = "Palmas",
+        categoryPt = "Ação",
+        emoji = "👏",
+        promptHint = "aplausos, parabéns, show, plateia, todos bateram palmas"
+    ),
+    CLOCK_TICK(
+        labelPt = "Relógio Tic-Tac",
+        categoryPt = "Ação",
+        emoji = "⏰",
+        promptHint = "relógio, tempo passando, contagem, meia-noite"
+    ),
+    TRAIN_WHISTLE(
+        labelPt = "Apito do Trem",
+        categoryPt = "Aventura",
+        emoji = "🚂",
+        promptHint = "trem, locomotiva, estação, viagem pelos trilhos"
+    ),
+    ROCKET_LAUNCH(
+        labelPt = "Foguete Espacial",
+        categoryPt = "Aventura",
+        emoji = "🚀",
+        promptHint = "foguete, espaço, astronauta, viagem para a lua ou planetas"
+    ),
+    PIRATE_BELL(
+        labelPt = "Sino do Navio",
+        categoryPt = "Aventura",
+        emoji = "⚓",
+        promptHint = "navio, pirata, porto, âncora, ilha do tesouro"
     );
 
     companion object {

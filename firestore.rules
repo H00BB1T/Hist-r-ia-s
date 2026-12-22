@@ -165,6 +165,66 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidSavedCharacter(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.speciesOrRole is string && data.speciesOrRole.size() <= 80 &&
+             data.appearance is string && data.appearance.size() <= 300 &&
+             data.personality is string && data.personality.size() <= 200 &&
+             data.catchphrase is string && data.catchphrase.size() <= 160 &&
+             data.createdAtEpochMs is int && data.createdAtEpochMs >= 0 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStorySoundCues(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.storyId is string && data.storyId.size() >= 1 && data.storyId.size() <= 128 &&
+             data.cues is list && data.cues.size() <= 30 &&
+             (data.cues.size() == 0 || data.cues[0] is map) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAchievementProgress(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.childKey is string && data.childKey.size() >= 1 && data.childKey.size() <= 128 &&
+             data.completedStoryIds is list && data.completedStoryIds.size() <= 500 &&
+             data.quizCompletedStoryIds is list && data.quizCompletedStoryIds.size() <= 500 &&
+             data.exploredWords is list && data.exploredWords.size() <= 500 &&
+             data.narrationSessionsCount is int && data.narrationSessionsCount >= 0 && data.narrationSessionsCount <= 100000 &&
+             data.sequelsCreatedCount is int && data.sequelsCreatedCount >= 0 && data.sequelsCreatedCount <= 100000 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSavedCharacter(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.speciesOrRole is string && data.speciesOrRole.size() <= 80 &&
+             data.appearance is string && data.appearance.size() <= 300 &&
+             data.personality is string && data.personality.size() <= 200 &&
+             data.catchphrase is string && data.catchphrase.size() <= 160 &&
+             data.createdAtEpochMs is int && data.createdAtEpochMs >= 0 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStorySoundCues(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.storyId is string && data.storyId.size() >= 1 && data.storyId.size() <= 128 &&
+             data.cues is list && data.cues.size() <= 30 &&
+             (data.cues.size() == 0 || data.cues[0] is map) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAchievementProgress(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.childKey is string && data.childKey.size() >= 1 && data.childKey.size() <= 128 &&
+             data.completedStoryIds is list && data.completedStoryIds.size() <= 500 &&
+             data.quizCompletedStoryIds is list && data.quizCompletedStoryIds.size() <= 500 &&
+             data.exploredWords is list && data.exploredWords.size() <= 500 &&
+             data.narrationSessionsCount is int && data.narrationSessionsCount >= 0 && data.narrationSessionsCount <= 100000 &&
+             data.sequelsCreatedCount is int && data.sequelsCreatedCount >= 0 && data.sequelsCreatedCount <= 100000 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     match /admins/{adminUid} {
       allow get: if isOwner(adminUid) || isAdmin();
       allow list, create, update, delete: if false;
@@ -294,6 +354,66 @@ service cloud.firestore {
                          incoming().keys().hasAll(['userId', 'type', 'description', 'amountBrl', 'creditsDelta', 'createdAt']) &&
                          incoming().keys().hasOnly(['userId', 'type', 'description', 'amountBrl', 'creditsDelta', 'createdAt']);
         allow update: if isAdmin() && isValidId(txId) && isValidTransaction(incoming());
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+
+      match /characters/{characterId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) && isValidId(characterId) &&
+                         isValidSavedCharacter(incoming()) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'name', 'speciesOrRole', 'appearance',
+                           'personality', 'catchphrase', 'createdAtEpochMs', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'name', 'speciesOrRole', 'appearance',
+                           'personality', 'catchphrase', 'createdAtEpochMs', 'updatedAt'
+                         ]);
+        allow update: if isOwner(userId) && isValidId(characterId) &&
+                         isValidSavedCharacter(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'speciesOrRole', 'appearance',
+                           'personality', 'catchphrase', 'createdAtEpochMs', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+
+      match /sound_cues/{storyId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) && isValidId(storyId) &&
+                         isValidStorySoundCues(incoming()) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'storyId', 'cues', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'storyId', 'cues', 'updatedAt']);
+        allow update: if isOwner(userId) && isValidId(storyId) &&
+                         isValidStorySoundCues(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['storyId', 'cues', 'updatedAt']);
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+
+      match /achievements/{childKey} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) && isValidId(childKey) &&
+                         isValidAchievementProgress(incoming()) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'childKey', 'completedStoryIds', 'quizCompletedStoryIds',
+                           'exploredWords', 'narrationSessionsCount', 'sequelsCreatedCount', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'childKey', 'completedStoryIds', 'quizCompletedStoryIds',
+                           'exploredWords', 'narrationSessionsCount', 'sequelsCreatedCount', 'updatedAt'
+                         ]);
+        allow update: if isOwner(userId) && isValidId(childKey) &&
+                         isValidAchievementProgress(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'childKey', 'completedStoryIds', 'quizCompletedStoryIds',
+                           'exploredWords', 'narrationSessionsCount', 'sequelsCreatedCount', 'updatedAt'
+                         ]);
         allow delete: if isOwner(userId) || isAdmin();
       }
     }

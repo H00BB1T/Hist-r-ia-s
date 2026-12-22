@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.AgeGroup
 import com.example.domain.model.PlanTier
+import com.example.domain.model.SavedCharacter
 import com.example.domain.model.StoryGenre
 import com.example.domain.model.StoryLength
 import com.example.domain.model.VisualStyle
@@ -56,7 +57,10 @@ fun CreateStoryScreen(
     onUpdateDraft: ((StoryDraftUiState) -> StoryDraftUiState) -> Unit,
     onGenerateRandomIdea: () -> Unit,
     onGenerateStory: () -> Unit,
-    onClearContinuation: () -> Unit = {}
+    onClearContinuation: () -> Unit = {},
+    savedCharacters: List<SavedCharacter> = emptyList(),
+    onPickCharacter: (SavedCharacter) -> Unit = {},
+    onOpenCharacterVault: () -> Unit = {}
 ) {
     val safetyCheck = remember(draft.prompt, draft.characterNames) {
         if (draft.prompt.isBlank() && draft.characterNames.isBlank()) null
@@ -198,6 +202,15 @@ fun CreateStoryScreen(
                     }
                 }
             }
+        }
+
+        // Character Vault Quick Pick
+        item {
+            CharacterVaultQuickPickStrip(
+                characters = savedCharacters,
+                onPickCharacter = onPickCharacter,
+                onOpenVault = onOpenCharacterVault
+            )
         }
 
         // Age Group & Story Length

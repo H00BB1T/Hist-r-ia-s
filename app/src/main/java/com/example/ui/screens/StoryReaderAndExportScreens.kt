@@ -76,12 +76,16 @@ import com.example.domain.model.AgeGroup
 import com.example.domain.model.ExportPageFormat
 import com.example.domain.model.InteractiveSoundType
 import com.example.domain.model.NarrationVoicePreset
+import com.example.domain.model.ParentVoiceRecording
 import com.example.domain.model.PlanTier
 import com.example.domain.model.Story
+import com.example.domain.model.StoryBranchChoice
 import com.example.domain.model.StorySoundCue
 import com.example.domain.service.NarrationPlaybackState
+import com.example.domain.service.ParentVoicePlaybackState
 import com.example.ui.viewmodel.InteractiveSoundsUiState
 import com.example.ui.viewmodel.MagicDictionaryUiState
+import com.example.ui.viewmodel.StoryBranchUiState
 import com.example.ui.viewmodel.StoryDraftUiState
 import com.example.ui.viewmodel.StoryQuizUiState
 import java.io.File
@@ -136,7 +140,21 @@ fun StoryReaderScreen(
     onStopSoundCue: () -> Unit = {},
     onDeleteSoundCue: (Story, StorySoundCue) -> Unit = { _, _ -> },
     onConfirmSoundAd: () -> Unit = {},
-    onDismissSoundAd: () -> Unit = {}
+    onDismissSoundAd: () -> Unit = {},
+    parentRecordings: Map<String, ParentVoiceRecording> = emptyMap(),
+    parentVoiceState: ParentVoicePlaybackState = ParentVoicePlaybackState(),
+    maxParentRecordings: Int = 0,
+    onStartParentRecording: (Story, Int) -> Unit = { _, _ -> },
+    onStopParentRecording: (Story, Int, String) -> Unit = { _, _, _ -> },
+    onCancelParentRecording: () -> Unit = {},
+    onPlayParentRecording: (ParentVoiceRecording) -> Unit = {},
+    onStopParentPlayback: () -> Unit = {},
+    onDeleteParentRecording: (ParentVoiceRecording) -> Unit = {},
+    branchState: StoryBranchUiState = StoryBranchUiState(),
+    maxBranchesPerStory: Int = 0,
+    onRequestBranchChoices: (Story, Int) -> Unit = { _, _ -> },
+    onSelectStoryBranch: (Story, StoryBranchChoice, (Int) -> Unit) -> Unit = { _, _, _ -> },
+    onOpenPlans: () -> Unit = {}
 ) {
     if (story == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -714,6 +732,27 @@ fun StoryReaderScreen(
             }
         }
 
+        // Parent Voice (Affective Recording) Card
+        item {
+            val recordingKey = "${story.id}_ch$safeChapter"
+            ParentVoiceCard(
+                story = story,
+                chapterIndex = safeChapter,
+                planTier = planTier,
+                maxRecordings = maxParentRecordings,
+                totalRecordingsSaved = parentRecordings.size,
+                recording = parentRecordings[recordingKey],
+                voiceState = parentVoiceState,
+                onStartRecording = { onStartParentRecording(story, safeChapter) },
+                onStopAndSave = { label -> onStopParentRecording(story, safeChapter, label) },
+                onCancelRecording = onCancelParentRecording,
+                onPlay = onPlayParentRecording,
+                onStopPlayback = onStopParentPlayback,
+                onDelete = onDeleteParentRecording,
+                onOpenPlans = onOpenPlans
+            )
+        }
+
         // Chapter Text with Live Sentence Highlighting & Magic Dictionary
         item {
             val sentences = remember(chapterText) { AndroidStoryNarrator.splitSentences(chapterText) }
@@ -843,6 +882,26 @@ fun StoryReaderScreen(
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
                 }
+            }
+        }
+
+        // Choose-Your-Path Interactive Branching Card (shown on latest chapter)
+        if (story.chapters.isNotEmpty() && safeChapter == story.chapters.lastIndex) {
+            item {
+                StoryBranchCard(
+                    story = story,
+                    currentChapterIndex = safeChapter,
+                    planTier = planTier,
+                    maxBranchesPerStory = maxBranchesPerStory,
+                    branchState = branchState,
+                    onRequestChoices = { onRequestBranchChoices(story, safeChapter) },
+                    onSelectChoice = { choice ->
+                        onSelectStoryBranch(story, choice) { newChapterIdx ->
+                            currentChapter = newChapterIdx
+                        }
+                    },
+                    onOpenPlans = onOpenPlans
+                )
             }
         }
 

@@ -6,6 +6,7 @@ import com.example.domain.model.AgeGroup
 import com.example.domain.model.InteractiveSoundType
 import com.example.domain.model.MagicWordDefinition
 import com.example.domain.model.Story
+import com.example.domain.model.StoryBranchChoice
 import com.example.domain.model.StoryQuizQuestion
 import com.example.domain.model.StoryQuizResult
 import com.example.domain.model.StorySoundCue
@@ -107,6 +108,62 @@ class GeminiStoryCompanionAi : StoryCompanionAi {
             )
         )
     )
+
+    private val branchChoicesSchema = Schema.obj(
+        properties = mapOf(
+            "choices" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "label" to Schema.string("Título curto da escolha (máximo 6 palavras)"),
+                        "shortPreview" to Schema.string("Frase curta despertando curiosidade sobre o caminho"),
+                        "toneHint" to Schema.string("Clima do caminho (ex: Aventura, Mistério, Amizade)")
+                    )
+                ),
+                description = "Exatamente 2 escolhas divertidas e positivas para continuar a história"
+            )
+        )
+    )
+
+    private val branchChoicesModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = branchChoicesSchema
+                maxOutputTokens = 1024
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            },
+            systemInstruction = systemPrompt
+        )
+    }
+
+    private val branchChapterPrimaryModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = generationConfig {
+                maxOutputTokens = 1536
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
+            },
+            systemInstruction = systemPrompt
+        )
+    }
+
+    private val branchChapterFallbackModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                maxOutputTokens = 1536
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            },
+            systemInstruction = systemPrompt
+        )
+    }
 
     private val dictionaryModel by lazy {
         Firebase.ai.generativeModel(
@@ -311,6 +368,105 @@ class GeminiStoryCompanionAi : StoryCompanionAi {
         }
     }
 
+    override suspend fun suggestBranchChoices(
+        story: Story,
+        chapterIndex: Int
+    ): Result<List<StoryBranchChoice>> {
+        val currentText = story.chapters.getOrNull(chapterIndex).orEmpty().ifBlank {
+            story.chapters.lastOrNull().orEmpty()
+        }
+        val prompt = buildString {
+            appendLine("Sugira exatamente 2 escolhas criativas, seguras e empolgantes para uma criança decidir como continuar esta história!")
+            appendLine("Título: ${story.title}")
+            appendLine("Faixa etária: ${story.ageGroupEnum.labelPt}")
+            if (story.characterNames.isNotBlank()) appendLine("Personagens: ${story.characterNames}")
+            appendLine("Trecho mais recente:")
+            appendLine(currentText.take(650))
+            appendLine()
+            appendLine("Regras: retorne exatamente 2 caminhos bem diferentes e positivos em português brasileiro.")
+        }
+        return try {
+            val jsonString = FirebaseAiResilience.runWithResilientFallback(
+                tag = TAG,
+                primaryModel = branchChoicesModel,
+                fallbackModel = branchChoicesModel,
+                startUnary = true
+            ) { model, _, useUnary ->
+                FirebaseAiResilience.collectModelText(model, prompt, useUnary)
+            }
+            if (jsonString.isBlank()) {
+                return Result.failure(IllegalStateException("A IA não sugeriu caminhos agora. Tente novamente."))
+            }
+            Result.success(parseBranchChoicesJson(jsonString))
+        } catch (e: TimeoutCancellationException) {
+            Result.failure(Exception("A criação das escolhas demorou demais. Tente novamente."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Branch choices failed", e)
+            Result.failure(
+                Exception(
+                    GeminiStoryGenerator.formatUserFacingError(
+                        e,
+                        "Não foi possível sugerir os caminhos agora."
+                    )
+                )
+            )
+        }
+    }
+
+    override suspend fun generateBranchChapter(
+        story: Story,
+        choice: StoryBranchChoice
+    ): Result<String> {
+        val previousSummary = story.chapters.lastOrNull().orEmpty().take(700)
+        val prompt = buildString {
+            appendLine("Escreva o próximo capítulo desta história infantil seguindo EXATAMENTE a escolha feita pela criança!")
+            appendLine("Título: ${story.title}")
+            appendLine("Faixa etária: ${story.ageGroupEnum.labelPt} (${story.ageGroupEnum.descriptionPt})")
+            if (story.characterNames.isNotBlank()) appendLine("Personagens: ${story.characterNames}")
+            if (story.moralTheme.isNotBlank()) appendLine("Valor moral: ${story.moralTheme}")
+            appendLine("Final do capítulo anterior:")
+            appendLine(previousSummary)
+            appendLine()
+            appendLine("ESCOLHA DA CRIANÇA: ${choice.label} — ${choice.shortPreview}")
+            appendLine()
+            appendLine("Regras:")
+            appendLine("- Escreva apenas o texto narrativo do novo capítulo em português brasileiro (2 a 3 parágrafos curtos e encantadores).")
+            appendLine("- Não inclua título do capítulo, marcadores nem JSON.")
+            appendLine("- Mantenha o tom carinhoso, positivo e seguro para crianças.")
+        }
+        return try {
+            val chapterText = FirebaseAiResilience.runWithResilientFallback(
+                tag = TAG,
+                primaryModel = branchChapterPrimaryModel,
+                fallbackModel = branchChapterFallbackModel,
+                startUnary = true
+            ) { model, _, useUnary ->
+                FirebaseAiResilience.collectModelText(model, prompt, useUnary)
+            }.trim()
+            if (chapterText.isBlank()) {
+                Result.failure(IllegalStateException("A IA não escreveu o próximo capítulo. Tente novamente."))
+            } else {
+                Result.success(chapterText)
+            }
+        } catch (e: TimeoutCancellationException) {
+            Result.failure(Exception("A criação do novo capítulo demorou demais. Tente novamente."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Branch chapter generation failed", e)
+            Result.failure(
+                Exception(
+                    GeminiStoryGenerator.formatUserFacingError(
+                        e,
+                        "Não foi possível escrever o novo capítulo agora."
+                    )
+                )
+            )
+        }
+    }
+
     companion object {
         internal fun parseQuizJson(jsonString: String): StoryQuizResult {
             val root = JSONObject(jsonString)
@@ -401,6 +557,30 @@ class GeminiStoryCompanionAi : StoryCompanionAi {
                     )
                 }
             }.sortedWith(compareBy({ it.chapterIndex }, { it.sentenceIndex }))
+        }
+
+        internal fun parseBranchChoicesJson(jsonString: String): List<StoryBranchChoice> {
+            val root = JSONObject(jsonString)
+            val arr = root.optJSONArray("choices") ?: return emptyList()
+            return buildList {
+                for (i in 0 until arr.length()) {
+                    if (size >= 2) break
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val label = obj.optString("label", "").trim().take(52)
+                    val preview = obj.optString("shortPreview", "").trim().take(120)
+                    val tone = obj.optString("toneHint", "Aventura").trim().take(24)
+                    if (label.isNotBlank()) {
+                        add(
+                            StoryBranchChoice(
+                                id = UUID.randomUUID().toString(),
+                                label = label,
+                                shortPreview = preview.ifBlank { "Descubra o que acontece nesse caminho!" },
+                                toneHint = tone
+                            )
+                        )
+                    }
+                }
+            }
         }
     }
 }

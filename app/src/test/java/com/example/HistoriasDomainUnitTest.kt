@@ -542,7 +542,8 @@ class HistoriasDomainUnitTest {
     }
 
     @Test
-    fun `all 16 procedural sound effects synthesize non-empty bounded PCM buffers`() {
+    fun `all 34 procedural sound effects synthesize non-empty bounded PCM buffers`() {
+        assertEquals(34, com.example.domain.model.InteractiveSoundType.entries.size)
         com.example.domain.model.InteractiveSoundType.entries.forEach { sound ->
             val pcm = com.example.data.media.InteractiveSoundPlayer.synthesizePcm(sound)
             assertTrue("Expected non-empty buffer for $sound", pcm.size > 5_000)
@@ -613,6 +614,152 @@ class HistoriasDomainUnitTest {
         vm.deleteSoundCue(story.id, "c1")
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(1, vm.soundCuesByStory.value[story.id].orEmpty().size)
+
+        job.cancel()
+    }
+
+    @Test
+    fun `paid plan gating enforces limits for parent voice, story branches, and character vault`() {
+        // Parent Voice: Free blocked, Premium 5 (replacing allowed), Premium Plus unlimited
+        assertEquals(
+            com.example.domain.model.ParentVoiceQuotaCheck.RequiresPaidPlan,
+            QuotaAndPlanPolicy.canRecordParentVoice(PlanTier.FREE, 0)
+        )
+        assertEquals(
+            com.example.domain.model.ParentVoiceQuotaCheck.Allowed,
+            QuotaAndPlanPolicy.canRecordParentVoice(PlanTier.PREMIUM, 4)
+        )
+        assertTrue(
+            QuotaAndPlanPolicy.canRecordParentVoice(PlanTier.PREMIUM, 5)
+                is com.example.domain.model.ParentVoiceQuotaCheck.LimitReached
+        )
+        assertEquals(
+            com.example.domain.model.ParentVoiceQuotaCheck.Allowed,
+            QuotaAndPlanPolicy.canRecordParentVoice(PlanTier.PREMIUM, 5, isReplacingExisting = true)
+        )
+        assertEquals(
+            com.example.domain.model.ParentVoiceQuotaCheck.Allowed,
+            QuotaAndPlanPolicy.canRecordParentVoice(PlanTier.PREMIUM_PLUS, 200)
+        )
+
+        // Choose-Your-Path: Free blocked, Premium 3, Premium Plus 6
+        assertEquals(
+            com.example.domain.model.StoryBranchQuotaCheck.RequiresPaidPlan,
+            QuotaAndPlanPolicy.canUseStoryBranch(PlanTier.FREE, 0)
+        )
+        assertEquals(
+            com.example.domain.model.StoryBranchQuotaCheck.Allowed,
+            QuotaAndPlanPolicy.canUseStoryBranch(PlanTier.PREMIUM, 2)
+        )
+        assertTrue(
+            QuotaAndPlanPolicy.canUseStoryBranch(PlanTier.PREMIUM, 3)
+                is com.example.domain.model.StoryBranchQuotaCheck.LimitReached
+        )
+        assertEquals(
+            com.example.domain.model.StoryBranchQuotaCheck.Allowed,
+            QuotaAndPlanPolicy.canUseStoryBranch(PlanTier.PREMIUM_PLUS, 5)
+        )
+        assertTrue(
+            QuotaAndPlanPolicy.canUseStoryBranch(PlanTier.PREMIUM_PLUS, 6)
+                is com.example.domain.model.StoryBranchQuotaCheck.LimitReached
+        )
+
+        // Character Vault: Free 2, Premium 10, Premium Plus 30
+        assertEquals(
+            com.example.domain.model.CharacterVaultQuotaCheck.Allowed,
+            QuotaAndPlanPolicy.canSaveCharacter(PlanTier.FREE, 1)
+        )
+        assertTrue(
+            QuotaAndPlanPolicy.canSaveCharacter(PlanTier.FREE, 2)
+                is com.example.domain.model.CharacterVaultQuotaCheck.LimitReached
+        )
+        assertEquals(
+            com.example.domain.model.CharacterVaultQuotaCheck.Allowed,
+            QuotaAndPlanPolicy.canSaveCharacter(PlanTier.PREMIUM, 9)
+        )
+        assertEquals(
+            com.example.domain.model.CharacterVaultQuotaCheck.Allowed,
+            QuotaAndPlanPolicy.canSaveCharacter(PlanTier.PREMIUM_PLUS, 29)
+        )
+    }
+
+    @Test
+    fun `viewModel supports character vault limit, draft apply, parent voice, and branching`() = runTest(testDispatcher) {
+        val accountRepo = FakeAccountRepo()
+        accountRepo.accountFlow.value = accountRepo.accountFlow.value?.copy(planTier = PlanTier.FREE.name)
+        val story = Story(
+            id = "branch_story",
+            title = "A Floresta Luminosa",
+            chapters = listOf("Pipoca encontrou duas trilhas mágicas."),
+            imagePaths = listOf("")
+        )
+        val storyRepo = FakeStoryRepo()
+        storyRepo.storiesFlow.value = listOf(story)
+        val voiceEngine = FakeParentVoiceEngine()
+        val companion = FakeStoryCompanionAi()
+
+        val vm = HistoriasViewModel(
+            currentUserId = "uid1",
+            currentDisplayName = "Maria",
+            currentEmail = "maria@example.com",
+            accountRepo = accountRepo,
+            storyRepo = storyRepo,
+            communityRepo = FakeCommunityRepo(),
+            storyAi = FakeStoryAi(),
+            illustrationAi = FakeIllustrationAi(),
+            exporter = FakeExporter(),
+            narrator = FakeNarrator(),
+            adManager = FakeAdManager(),
+            billingService = FakePlayBillingService(),
+            companionAi = companion,
+            parentVoiceEngine = voiceEngine
+        )
+        val job = backgroundScope.launch(testDispatcher) { vm.uiState.collect() }
+
+        // Free tier: Character Vault allows 2, blocks 3rd
+        val h1 = com.example.domain.model.SavedCharacter(
+            id = "h1", name = "Pipoca", speciesOrRole = "Coelho",
+            appearance = "Amarelo", personality = "Curioso", catchphrase = "Lá vou eu!"
+        )
+        val h2 = h1.copy(id = "h2", name = "Luma")
+        val h3 = h1.copy(id = "h3", name = "Toby")
+        assertTrue(vm.saveCharacter(h1))
+        assertTrue(vm.saveCharacter(h2))
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(2, vm.savedCharacters.value.size)
+        assertFalse(vm.saveCharacter(h3))
+
+        // Apply character to draft
+        vm.applyCharacterToDraft(h1)
+        assertTrue(vm.draft.value.characterNames.contains("Pipoca"))
+        assertTrue(vm.draft.value.lastVisualGuide.contains("Amarelo"))
+
+        // Free tier blocks Parent Voice & Branch choices
+        vm.startParentVoiceRecording(story, 0)
+        assertFalse(voiceEngine.started)
+        vm.requestBranchChoices(story, 0)
+        assertTrue(vm.branchState.value.choices.isEmpty())
+
+        // Upgrade to Premium: both unlock!
+        accountRepo.accountFlow.value = accountRepo.accountFlow.value?.copy(planTier = PlanTier.PREMIUM.name)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.startParentVoiceRecording(story, 0)
+        assertTrue(voiceEngine.started)
+        vm.stopAndSaveParentVoiceRecording(story, 0, "Mamãe")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, vm.parentRecordings.value.size)
+
+        vm.requestBranchChoices(story, 0)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(2, vm.branchState.value.choices.size)
+
+        var jumpedIndex = -1
+        vm.selectStoryBranch(story, vm.branchState.value.choices.first()) { jumpedIndex = it }
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, jumpedIndex)
+        assertEquals(2, storyRepo.storiesFlow.value.first().chapters.size)
+        assertEquals(1, vm.branchState.value.branchesAddedByStory[story.id])
 
         job.cancel()
     }
@@ -1066,6 +1213,17 @@ private class FakeStoryCompanionAi : StoryCompanionAi {
             )
         )
     }
+
+    override suspend fun suggestBranchChoices(story: Story, chapterIndex: Int): Result<List<com.example.domain.model.StoryBranchChoice>> =
+        Result.success(
+            listOf(
+                com.example.domain.model.StoryBranchChoice("b1", "Entrar na caverna", "Há um brilho azul lá dentro.", "Mistério"),
+                com.example.domain.model.StoryBranchChoice("b2", "Seguir o riacho", "O som da água chama os amigos.", "Aventura")
+            )
+        )
+
+    override suspend fun generateBranchChapter(story: Story, choice: com.example.domain.model.StoryBranchChoice): Result<String> =
+        Result.success("Pipoca escolheu '${choice.label}' e descobriu uma surpresa maravilhosa!")
 }
 
 private class FakeAchievementsRepo : ReadingAchievementsRepository {
@@ -1177,4 +1335,27 @@ private class FakeStorySoundPlayer : com.example.domain.service.StorySoundPlayer
     }
     override fun stop() { _playing.value = null }
     override fun release() { _playing.value = null }
+}
+
+private class FakeParentVoiceEngine : com.example.domain.service.ParentVoiceEngine {
+    private val _state = MutableStateFlow(com.example.domain.service.ParentVoicePlaybackState())
+    override val state: StateFlow<com.example.domain.service.ParentVoicePlaybackState> = _state.asStateFlow()
+    var started = false
+    override fun startRecording(storageKey: String): Result<String> {
+        started = true
+        _state.value = _state.value.copy(isRecording = true, recordingTargetKey = storageKey)
+        return Result.success("/tmp/$storageKey.m4a")
+    }
+    override fun stopRecording(): Result<Pair<String, Int>> {
+        val key = _state.value.recordingTargetKey ?: "rec"
+        _state.value = _state.value.copy(isRecording = false, recordingTargetKey = null)
+        return Result.success("/tmp/$key.m4a" to 12)
+    }
+    override fun cancelRecording() { _state.value = _state.value.copy(isRecording = false, recordingTargetKey = null) }
+    override fun playRecording(storageKey: String, filePath: String) {
+        _state.value = _state.value.copy(isPlaying = true, playingKey = storageKey)
+    }
+    override fun stopPlayback() { _state.value = _state.value.copy(isPlaying = false, playingKey = null) }
+    override fun deleteFile(filePath: String) = Unit
+    override fun release() = Unit
 }

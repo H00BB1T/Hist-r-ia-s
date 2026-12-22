@@ -1,9 +1,12 @@
 package com.example.domain.service
 
+import com.example.domain.model.CharacterVaultQuotaCheck
 import com.example.domain.model.CreditPack
+import com.example.domain.model.ParentVoiceQuotaCheck
 import com.example.domain.model.PlanTier
 import com.example.domain.model.RemotePlanConfig
 import com.example.domain.model.SoundCueQuotaCheck
+import com.example.domain.model.StoryBranchQuotaCheck
 import com.example.domain.model.UserAccount
 import com.example.domain.model.VisualStyle
 
@@ -17,6 +20,9 @@ data class PlanQuotaSnapshot(
     val requiresRewardedAdForImages: Boolean,
     val maxInteractiveSoundsPerStory: Int,
     val requiresRewardedAdForSounds: Boolean,
+    val maxParentRecordings: Int, // 0 = blocked, -1 = unlimited (fair use)
+    val maxBranchChoicesPerStory: Int, // 0 = blocked
+    val maxSavedCharacters: Int,
     val imageResolutionLabel: String,
     val estimatedUnitCostBrl: Double,
     val estimatedMarginPercent: Int
@@ -54,6 +60,9 @@ object QuotaAndPlanPolicy {
             requiresRewardedAdForImages = true,
             maxInteractiveSoundsPerStory = 2,
             requiresRewardedAdForSounds = true,
+            maxParentRecordings = 0,
+            maxBranchChoicesPerStory = 0,
+            maxSavedCharacters = 2,
             imageResolutionLabel = "Padrão 1K (Famílias)",
             estimatedUnitCostBrl = 1.15,
             estimatedMarginPercent = 0
@@ -68,6 +77,9 @@ object QuotaAndPlanPolicy {
             requiresRewardedAdForImages = false,
             maxInteractiveSoundsPerStory = 6,
             requiresRewardedAdForSounds = false,
+            maxParentRecordings = 5,
+            maxBranchChoicesPerStory = 3,
+            maxSavedCharacters = 10,
             imageResolutionLabel = "Alta Definição 1K",
             estimatedUnitCostBrl = 8.40,
             estimatedMarginPercent = 66
@@ -82,6 +94,9 @@ object QuotaAndPlanPolicy {
             requiresRewardedAdForImages = false,
             maxInteractiveSoundsPerStory = 12,
             requiresRewardedAdForSounds = false,
+            maxParentRecordings = -1,
+            maxBranchChoicesPerStory = 6,
+            maxSavedCharacters = 30,
             imageResolutionLabel = "Qualidade Estúdio Prioritária",
             estimatedUnitCostBrl = 21.50,
             estimatedMarginPercent = 57
@@ -198,5 +213,48 @@ object QuotaAndPlanPolicy {
             )
         }
         return SoundCueQuotaCheck.Allowed
+    }
+
+    fun canRecordParentVoice(
+        tier: PlanTier,
+        currentRecordingCount: Int,
+        isReplacingExisting: Boolean = false,
+        config: RemotePlanConfig = RemotePlanConfig()
+    ): ParentVoiceQuotaCheck {
+        val max = quotaForTier(tier, config).maxParentRecordings
+        if (max == 0) return ParentVoiceQuotaCheck.RequiresPaidPlan
+        if (max < 0 || isReplacingExisting) return ParentVoiceQuotaCheck.Allowed
+        return if (currentRecordingCount < max) {
+            ParentVoiceQuotaCheck.Allowed
+        } else {
+            ParentVoiceQuotaCheck.LimitReached(tier = tier, limit = max)
+        }
+    }
+
+    fun canUseStoryBranch(
+        tier: PlanTier,
+        branchesAlreadyAdded: Int,
+        config: RemotePlanConfig = RemotePlanConfig()
+    ): StoryBranchQuotaCheck {
+        val max = quotaForTier(tier, config).maxBranchChoicesPerStory
+        if (max == 0) return StoryBranchQuotaCheck.RequiresPaidPlan
+        return if (branchesAlreadyAdded < max) {
+            StoryBranchQuotaCheck.Allowed
+        } else {
+            StoryBranchQuotaCheck.LimitReached(tier = tier, limit = max)
+        }
+    }
+
+    fun canSaveCharacter(
+        tier: PlanTier,
+        currentCount: Int,
+        config: RemotePlanConfig = RemotePlanConfig()
+    ): CharacterVaultQuotaCheck {
+        val max = quotaForTier(tier, config).maxSavedCharacters
+        return if (currentCount < max) {
+            CharacterVaultQuotaCheck.Allowed
+        } else {
+            CharacterVaultQuotaCheck.LimitReached(tier = tier, limit = max)
+        }
     }
 }

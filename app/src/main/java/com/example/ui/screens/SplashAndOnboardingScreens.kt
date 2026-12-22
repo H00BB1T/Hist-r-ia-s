@@ -563,8 +563,8 @@ fun OnboardingScreen(
             title = { Text("Privacidade Infantil e LGPD") },
             text = {
                 Text(
-                    "O Histór'IA's coleta apenas o mínimo necessário da conta Google do responsável para autenticação e sincronização. " +
-                        "Perfis infantis utilizam somente apelido e faixa etária, nunca exibidos na comunidade pública. " +
+                    "O Histór'IA's coleta apenas o mínimo necessário da conta Google do responsável para autenticação e sincronização privada de histórias, personagens, sons e figurinhas. " +
+                        "Perfis infantis utilizam somente apelido e faixa etária, nunca exibidos na comunidade pública. O microfone é opcional (Voz dos Pais) e fica salvo somente neste aparelho. " +
                         "Prompts com possíveis dados pessoais (telefone, e-mail, endereço) são bloqueados antes da geração, e todos os dados podem ser removidos no Painel Parental."
                 )
             },

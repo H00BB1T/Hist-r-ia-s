@@ -457,7 +457,7 @@ class ExampleRobolectricTest {
 
         composeTestRule.onNodeWithTag("plans_list")
             .performScrollToNode(hasTestTag("select_plan_PREMIUM"))
-        composeTestRule.onNodeWithTag("select_plan_PREMIUM").performClick()
+        composeTestRule.onNodeWithTag("select_plan_PREMIUM").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("confirm_plan_change_button").performClick()
         composeTestRule.waitForIdle()
@@ -589,5 +589,71 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithText("2/2").assertIsDisplayed()
         composeTestRule.onNodeWithText("Chuva na janela").assertIsDisplayed()
         composeTestRule.onNodeWithText("Brilho da estrela").assertIsDisplayed()
+    }
+
+    @Test
+    fun differentiators_codecs_parser_and_locked_free_cards_work() {
+        // Parent Voice codec
+        val rec = com.example.domain.model.ParentVoiceRecording(
+            storyId = "s1",
+            chapterIndex = 0,
+            filePath = "/data/rec.m4a",
+            durationSec = 42,
+            recordedByLabel = "Mamãe",
+            recordedAtEpochMs = 123456L
+        )
+        val encodedRec = com.example.data.preferences.ParentVoiceStore.encodeAll(mapOf(rec.storageKey to rec))
+        val decodedRec = com.example.data.preferences.ParentVoiceStore.decodeAll(encodedRec)
+        assertEquals(rec, decodedRec[rec.storageKey])
+
+        // Character Vault codec
+        val hero = com.example.domain.model.SavedCharacter(
+            id = "h1",
+            name = "Pipoca",
+            speciesOrRole = "Coelho astronauta",
+            appearance = "Orelhas longas e capacete dourado",
+            personality = "Valente",
+            catchphrase = "Rumo às estrelas!",
+            createdAtEpochMs = 555L
+        )
+        val encodedHero = com.example.data.preferences.CharacterVaultStore.encodeAll(listOf(hero))
+        val decodedHero = com.example.data.preferences.CharacterVaultStore.decodeAll(encodedHero)
+        assertEquals(listOf(hero), decodedHero)
+
+        // Branch choices JSON parser
+        val parsedChoices = com.example.data.ai.GeminiStoryCompanionAi.parseBranchChoicesJson(
+            """
+                {
+                  "choices": [
+                    { "label": "Seguir o mapa", "shortPreview": "Leva até uma ponte de arco-íris.", "toneHint": "Aventura" },
+                    { "label": "Ajudar a coruja", "shortPreview": "Ela guarda uma chave secreta.", "toneHint": "Amizade" },
+                    { "label": "Extra ignorada", "shortPreview": "Não entra", "toneHint": "Extra" }
+                  ]
+                }
+            """.trimIndent()
+        )
+        assertEquals(2, parsedChoices.size)
+        assertEquals("Seguir o mapa", parsedChoices[0].label)
+
+        // UI smoke: CharacterVaultScreen renders saved hero and quota badge
+        composeTestRule.setContent {
+            HistoriasTheme {
+                com.example.ui.screens.CharacterVaultScreen(
+                    characters = listOf(hero),
+                    planTier = com.example.domain.model.PlanTier.FREE,
+                    maxCharacters = 2,
+                    onSaveCharacter = { true },
+                    onDeleteCharacter = {},
+                    onUseInNewStory = {},
+                    onOpenPlans = {},
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("character_vault_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("character_vault_quota_badge").assertIsDisplayed()
+        composeTestRule.onNodeWithText("1/2").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Pipoca").assertIsDisplayed()
     }
 }

@@ -26,12 +26,41 @@ interface ReadingAchievementsRepository {
 class ReadingAchievementsStore(private val context: Context) : ReadingAchievementsRepository {
     private object Keys {
         val PROGRESS_JSON = stringPreferencesKey("child_achievements_json")
+        fun migratedKey(userId: String) = androidx.datastore.preferences.core.booleanPreferencesKey("cloud_migrated_$userId")
     }
 
     override val allProgress: Flow<Map<String, ChildAchievementProgress>> =
         context.achievementsDataStore.data.map { prefs ->
             decodeAll(prefs[Keys.PROGRESS_JSON].orEmpty())
         }
+
+    suspend fun getAllOnce(): Map<String, ChildAchievementProgress> {
+        var result: Map<String, ChildAchievementProgress> = emptyMap()
+        context.achievementsDataStore.edit { prefs ->
+            result = decodeAll(prefs[Keys.PROGRESS_JSON].orEmpty())
+        }
+        return result
+    }
+
+    suspend fun replaceAll(map: Map<String, ChildAchievementProgress>) {
+        context.achievementsDataStore.edit { prefs ->
+            prefs[Keys.PROGRESS_JSON] = encodeAll(map)
+        }
+    }
+
+    suspend fun isCloudMigrated(userId: String): Boolean {
+        var done = false
+        context.achievementsDataStore.edit { prefs ->
+            done = prefs[Keys.migratedKey(userId)] ?: false
+        }
+        return done
+    }
+
+    suspend fun markCloudMigrated(userId: String) {
+        context.achievementsDataStore.edit { prefs ->
+            prefs[Keys.migratedKey(userId)] = true
+        }
+    }
 
     override suspend fun markStoryCompleted(childKey: String, storyId: String) {
         if (storyId.isBlank()) return

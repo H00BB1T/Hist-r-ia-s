@@ -252,9 +252,9 @@ fun AuthScreen(
             title = { Text("Privacidade Infantil e LGPD") },
             text = {
                 Text(
-                    "O Histór'IA's coleta apenas os dados mínimos do responsável (nome e e-mail Google) para autenticação e sincronização. " +
-                        "Perfis infantis usam apenas apelido e faixa etária, nunca exibidos publicamente. Não há mensagens privadas entre usuários nem anúncios personalizados para crianças. " +
-                        "Você pode excluir sua conta e todos os dados associados a qualquer momento no Painel Parental."
+                    "O Histór'IA's coleta apenas os dados mínimos do responsável (nome e e-mail Google) para autenticação e sincronização privada de histórias, personagens, sons e figurinhas. " +
+                        "Perfis infantis usam apenas apelido e faixa etária, nunca exibidos publicamente. O microfone é opcional (Voz dos Pais) e as gravações ficam privadas somente no aparelho. " +
+                        "Não há mensagens privadas entre usuários nem anúncios personalizados para crianças, e todos os dados podem ser excluídos no Painel Parental."
                 )
             },
             confirmButton = {

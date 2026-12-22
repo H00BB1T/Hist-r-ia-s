@@ -603,7 +603,14 @@ class FirebaseAccountRepository(
             check(uid == userId)
             val userRef = db.collection("users").document(uid)
 
-            val subCollections = listOf("children", "stories", "transactions")
+            val subCollections = listOf(
+                "children",
+                "stories",
+                "transactions",
+                "characters",
+                "sound_cues",
+                "achievements"
+            )
             for (sub in subCollections) {
                 val docs = userRef.collection(sub).get().await()
                 for (doc in docs.documents) {
