@@ -1,5 +1,6 @@
 package com.example.domain.service
 
+import com.example.domain.model.AnimationQuotaCheck
 import com.example.domain.model.CharacterVaultQuotaCheck
 import com.example.domain.model.CreditPack
 import com.example.domain.model.ParentVoiceQuotaCheck
@@ -23,6 +24,9 @@ data class PlanQuotaSnapshot(
     val maxParentRecordings: Int, // 0 = blocked, -1 = unlimited (fair use)
     val maxBranchChoicesPerStory: Int, // 0 = blocked
     val maxSavedCharacters: Int,
+    val weeklyChapterAnimationsLimit: Int,
+    val weeklyFullStoryAnimationsLimit: Int, // 0 = paid only
+    val requiresRewardedAdForAnimations: Boolean,
     val imageResolutionLabel: String,
     val estimatedUnitCostBrl: Double,
     val estimatedMarginPercent: Int
@@ -63,6 +67,9 @@ object QuotaAndPlanPolicy {
             maxParentRecordings = 0,
             maxBranchChoicesPerStory = 0,
             maxSavedCharacters = 2,
+            weeklyChapterAnimationsLimit = 2,
+            weeklyFullStoryAnimationsLimit = 0,
+            requiresRewardedAdForAnimations = true,
             imageResolutionLabel = "Padrão 1K (Famílias)",
             estimatedUnitCostBrl = 1.15,
             estimatedMarginPercent = 0
@@ -80,6 +87,9 @@ object QuotaAndPlanPolicy {
             maxParentRecordings = 5,
             maxBranchChoicesPerStory = 3,
             maxSavedCharacters = 10,
+            weeklyChapterAnimationsLimit = 5,
+            weeklyFullStoryAnimationsLimit = 2,
+            requiresRewardedAdForAnimations = false,
             imageResolutionLabel = "Alta Definição 1K",
             estimatedUnitCostBrl = 8.40,
             estimatedMarginPercent = 66
@@ -97,6 +107,9 @@ object QuotaAndPlanPolicy {
             maxParentRecordings = -1,
             maxBranchChoicesPerStory = 6,
             maxSavedCharacters = 30,
+            weeklyChapterAnimationsLimit = 12,
+            weeklyFullStoryAnimationsLimit = 6,
+            requiresRewardedAdForAnimations = false,
             imageResolutionLabel = "Qualidade Estúdio Prioritária",
             estimatedUnitCostBrl = 21.50,
             estimatedMarginPercent = 57
@@ -256,5 +269,29 @@ object QuotaAndPlanPolicy {
         } else {
             CharacterVaultQuotaCheck.LimitReached(tier = tier, limit = max)
         }
+    }
+
+    fun canCreateAnimation(
+        tier: PlanTier,
+        isFullStory: Boolean,
+        weeklyUsed: Int,
+        config: RemotePlanConfig = RemotePlanConfig(),
+        adConfirmed: Boolean = false
+    ): AnimationQuotaCheck {
+        val quota = quotaForTier(tier, config)
+        val limit = if (isFullStory) quota.weeklyFullStoryAnimationsLimit else quota.weeklyChapterAnimationsLimit
+        if (isFullStory && limit == 0) {
+            return AnimationQuotaCheck.RequiresPaidPlan
+        }
+        val isOverLimit = weeklyUsed >= limit
+        if ((quota.requiresRewardedAdForAnimations || isOverLimit) && !adConfirmed) {
+            return AnimationQuotaCheck.NeedsRewardedAd(
+                isFullStory = isFullStory,
+                isOverLimit = isOverLimit,
+                weeklyUsed = weeklyUsed,
+                weeklyLimit = limit
+            )
+        }
+        return AnimationQuotaCheck.Allowed
     }
 }

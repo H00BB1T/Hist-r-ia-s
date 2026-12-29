@@ -79,10 +79,13 @@ import com.example.domain.model.NarrationVoicePreset
 import com.example.domain.model.ParentVoiceRecording
 import com.example.domain.model.PlanTier
 import com.example.domain.model.Story
+import com.example.domain.model.StoryAnimationRecord
 import com.example.domain.model.StoryBranchChoice
 import com.example.domain.model.StorySoundCue
+import com.example.domain.model.WeeklyAnimationUsage
 import com.example.domain.service.NarrationPlaybackState
 import com.example.domain.service.ParentVoicePlaybackState
+import com.example.ui.viewmodel.StoryAnimationUiState
 import com.example.ui.viewmodel.InteractiveSoundsUiState
 import com.example.ui.viewmodel.MagicDictionaryUiState
 import com.example.ui.viewmodel.StoryBranchUiState
@@ -154,6 +157,18 @@ fun StoryReaderScreen(
     maxBranchesPerStory: Int = 0,
     onRequestBranchChoices: (Story, Int) -> Unit = { _, _ -> },
     onSelectStoryBranch: (Story, StoryBranchChoice, (Int) -> Unit) -> Unit = { _, _, _ -> },
+    savedAnimations: Map<String, StoryAnimationRecord> = emptyMap(),
+    animationUsage: WeeklyAnimationUsage = WeeklyAnimationUsage(),
+    animationUiState: StoryAnimationUiState = StoryAnimationUiState(),
+    chapterAnimationLimit: Int = 2,
+    fullStoryAnimationLimit: Int = 0,
+    onAnimateChapter: (Story, Int, Boolean) -> Unit = { _, _, _ -> },
+    onAnimateFullStory: (Story, Boolean) -> Unit = { _, _ -> },
+    onPlayAnimation: (StoryAnimationRecord) -> Unit = {},
+    onConfirmAnimationAd: () -> Unit = {},
+    onDismissAnimationAd: () -> Unit = {},
+    onDismissAnimationPlayer: () -> Unit = {},
+    onPlayAnimationSound: (InteractiveSoundType) -> Unit = {},
     onOpenPlans: () -> Unit = {}
 ) {
     if (story == null) {
@@ -753,6 +768,26 @@ fun StoryReaderScreen(
             )
         }
 
+        // AI-Directed Mini Animation Card (per-chapter & paid full-story mini movie)
+        item {
+            StoryAnimationCard(
+                story = story,
+                chapterIndex = safeChapter,
+                planTier = planTier,
+                chapterAnimation = savedAnimations["${story.id}_ch$safeChapter"],
+                fullStoryAnimation = savedAnimations["${story.id}_full"],
+                weeklyUsage = animationUsage,
+                chapterLimit = chapterAnimationLimit,
+                fullStoryLimit = fullStoryAnimationLimit,
+                isGeneratingChapter = animationUiState.isGeneratingChapter == safeChapter,
+                isGeneratingFullStory = animationUiState.isGeneratingFullStory,
+                onAnimateChapter = { regenerate -> onAnimateChapter(story, safeChapter, regenerate) },
+                onAnimateFullStory = { regenerate -> onAnimateFullStory(story, regenerate) },
+                onPlayAnimation = onPlayAnimation,
+                onOpenPlans = onOpenPlans
+            )
+        }
+
         // Chapter Text with Live Sentence Highlighting & Magic Dictionary
         item {
             val sentences = remember(chapterText) { AndroidStoryNarrator.splitSentences(chapterText) }
@@ -971,6 +1006,33 @@ fun StoryReaderScreen(
                 }
             }
         }
+    }
+
+    // Mini Animation Rewarded Ad Dialog (Free plan or paid over-limit extra)
+    val pendingAnimationAd = animationUiState.pendingAdAction
+    if (pendingAnimationAd != null && pendingAnimationAd.story.id == story.id) {
+        StoryAnimationAdDialog(
+            pending = pendingAnimationAd,
+            isShowingAd = animationUiState.isShowingAd,
+            onWatchAd = onConfirmAnimationAd,
+            onOpenPlans = {
+                onDismissAnimationAd()
+                onOpenPlans()
+            },
+            onDismiss = onDismissAnimationAd
+        )
+    }
+
+    // Fullscreen Animated Storybook Player
+    val activeAnimationRecord = animationUiState.activeRecord
+    if (activeAnimationRecord != null && activeAnimationRecord.storyId == story.id) {
+        StoryAnimationPlayerDialog(
+            story = story,
+            record = activeAnimationRecord,
+            onPlaySceneSound = onPlayAnimationSound,
+            onStopSound = onStopSoundCue,
+            onDismiss = onDismissAnimationPlayer
+        )
     }
 
     // Family-Safe Rewarded Ad Confirmation Dialog (within Free plan weekly quota)

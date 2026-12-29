@@ -61,10 +61,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.BuildConfig
-import com.example.BuildConfig
 import com.example.R
 import com.example.data.ads.FamilyAdManager
 import com.example.data.ads.findActivity
+import com.example.data.ai.GeminiAnimationDirector
 import com.example.data.ai.GeminiIllustrationGenerator
 import com.example.data.ai.GeminiStoryCompanionAi
 import com.example.data.ai.GeminiStoryGenerator
@@ -72,9 +72,6 @@ import com.example.data.billing.PlayBillingManager
 import com.example.data.firebase.FirebaseAccountRepository
 import com.example.data.firebase.FirebaseCommunityRepository
 import com.example.data.firebase.FirebaseStoryRepository
-import com.example.data.firebase.SyncedCharacterVaultRepository
-import com.example.data.firebase.SyncedReadingAchievementsRepository
-import com.example.data.firebase.SyncedStorySoundCuesRepository
 import com.example.data.firebase.SyncedCharacterVaultRepository
 import com.example.data.firebase.SyncedReadingAchievementsRepository
 import com.example.data.firebase.SyncedStorySoundCuesRepository
@@ -86,6 +83,7 @@ import com.example.data.preferences.CharacterVaultStore
 import com.example.data.preferences.OnboardingPreferences
 import com.example.data.preferences.ParentVoiceStore
 import com.example.data.preferences.ReadingAchievementsStore
+import com.example.data.preferences.StoryAnimationStore
 import com.example.data.preferences.StorySoundCuesStore
 import com.example.domain.model.AgeGroup
 import com.example.domain.model.PlanTier
@@ -319,7 +317,9 @@ private fun AuthenticatedHistoriasContent(
                         userId = user.uid,
                         db = db,
                         local = CharacterVaultStore(app)
-                    )
+                    ),
+                    animationDirector = GeminiAnimationDirector(),
+                    animationRepo = StoryAnimationStore(app)
                 )
             }
         }
@@ -342,6 +342,9 @@ private fun AuthenticatedHistoriasContent(
     val parentVoiceState by viewModel.parentVoiceState.collectAsStateWithLifecycle()
     val branchState by viewModel.branchState.collectAsStateWithLifecycle()
     val savedCharacters by viewModel.savedCharacters.collectAsStateWithLifecycle()
+    val savedAnimations by viewModel.savedAnimations.collectAsStateWithLifecycle()
+    val animationUsage by viewModel.animationUsage.collectAsStateWithLifecycle()
+    val animationUiState by viewModel.animationUiState.collectAsStateWithLifecycle()
 
     val navController = rememberNavController()
     val navBackStack by navController.currentBackStackEntryAsState()
@@ -564,6 +567,20 @@ private fun AuthenticatedHistoriasContent(
                                             maxBranchesPerStory = QuotaAndPlanPolicy.quotaForTier(activeTier, data.planConfig).maxBranchChoicesPerStory,
                                             onRequestBranchChoices = viewModel::requestBranchChoices,
                                             onSelectStoryBranch = viewModel::selectStoryBranch,
+                                            savedAnimations = savedAnimations,
+                                            animationUsage = animationUsage,
+                                            animationUiState = animationUiState,
+                                            chapterAnimationLimit = QuotaAndPlanPolicy.quotaForTier(activeTier, data.planConfig).weeklyChapterAnimationsLimit,
+                                            fullStoryAnimationLimit = QuotaAndPlanPolicy.quotaForTier(activeTier, data.planConfig).weeklyFullStoryAnimationsLimit,
+                                            onAnimateChapter = viewModel::requestChapterAnimation,
+                                            onAnimateFullStory = viewModel::requestFullStoryAnimation,
+                                            onPlayAnimation = viewModel::openAnimationPlayer,
+                                            onConfirmAnimationAd = {
+                                                viewModel.confirmAnimationRewardedAd(activity)
+                                            },
+                                            onDismissAnimationAd = viewModel::dismissAnimationAdDialog,
+                                            onDismissAnimationPlayer = viewModel::dismissAnimationPlayer,
+                                            onPlayAnimationSound = viewModel::playAnimationSound,
                                             onOpenPlans = { navController.navigate(HistoriasRoutes.PLANS) }
                                         )
                                     }

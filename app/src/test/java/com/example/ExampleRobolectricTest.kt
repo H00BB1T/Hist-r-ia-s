@@ -656,4 +656,71 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithText("1/2").assertIsDisplayed()
         composeTestRule.onNodeWithText("Pipoca").assertIsDisplayed()
     }
+
+    @Test
+    fun `mini animation parser, store codec, and free card locking work properly`() {
+        val parsed = com.example.data.ai.GeminiAnimationDirector.parseAnimationScenesJson(
+            """
+                {
+                  "scenes": [
+                    {
+                      "chapterIndex": 0,
+                      "title": "Bosque Brilhante",
+                      "mood": "MAGIC_FOREST",
+                      "cameraMotion": "ZOOM_IN",
+                      "particleType": "FIREFLIES",
+                      "propType": "BUTTERFLY",
+                      "transition": "FADE",
+                      "beats": ["A borboleta acordou.", "As flores brilharam."],
+                      "suggestedSoundId": "MAGIC_SPARKLE",
+                      "durationSeconds": 11
+                    }
+                  ]
+                }
+            """.trimIndent(),
+            expectedChapters = listOf(0 to "Texto do capítulo")
+        )
+        assertEquals(1, parsed.size)
+        assertEquals(com.example.domain.model.AnimationMood.MAGIC_FOREST, parsed[0].mood)
+        assertEquals(com.example.domain.model.AnimationParticleType.FIREFLIES, parsed[0].particleType)
+        assertEquals(2, parsed[0].beats.size)
+
+        val record = com.example.domain.model.StoryAnimationRecord(
+            storyId = "s_anim",
+            isFullStory = false,
+            chapterIndex = 0,
+            scenes = parsed,
+            createdAtEpochMs = 999L
+        )
+        val encoded = com.example.data.preferences.StoryAnimationStore.encodeRecords(mapOf(record.storageKey to record))
+        val decoded = com.example.data.preferences.StoryAnimationStore.decodeRecords(encoded)
+        assertEquals(record, decoded[record.storageKey])
+
+        // Free tier card displays ad button for chapter and locked button for full story
+        composeTestRule.setContent {
+            HistoriasTheme {
+                com.example.ui.screens.StoryAnimationCard(
+                    story = Story(id = "s_anim", title = "Bosque", chapters = listOf("Cap 1", "Cap 2")),
+                    chapterIndex = 0,
+                    planTier = PlanTier.FREE,
+                    chapterAnimation = null,
+                    fullStoryAnimation = null,
+                    weeklyUsage = com.example.domain.model.WeeklyAnimationUsage(),
+                    chapterLimit = 2,
+                    fullStoryLimit = 0,
+                    isGeneratingChapter = false,
+                    isGeneratingFullStory = false,
+                    onAnimateChapter = {},
+                    onAnimateFullStory = {},
+                    onPlayAnimation = {},
+                    onOpenPlans = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("story_animation_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("animate_chapter_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("full_story_animation_locked_button").assertIsDisplayed()
+    }
 }
+

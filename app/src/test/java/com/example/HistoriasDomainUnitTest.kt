@@ -619,6 +619,123 @@ class HistoriasDomainUnitTest {
     }
 
     @Test
+    fun `mini animation policy requires ad on free and over-limit paid, and locks full story on free`() {
+        // Free tier: chapter requires rewarded ad even at 0 used and over limit; full story requires paid plan
+        val freeCh = QuotaAndPlanPolicy.canCreateAnimation(PlanTier.FREE, isFullStory = false, weeklyUsed = 0)
+        assertTrue(freeCh is com.example.domain.model.AnimationQuotaCheck.NeedsRewardedAd && !freeCh.isOverLimit)
+        val freeOver = QuotaAndPlanPolicy.canCreateAnimation(PlanTier.FREE, isFullStory = false, weeklyUsed = 2)
+        assertTrue(freeOver is com.example.domain.model.AnimationQuotaCheck.NeedsRewardedAd && freeOver.isOverLimit)
+        val freeFull = QuotaAndPlanPolicy.canCreateAnimation(PlanTier.FREE, isFullStory = true, weeklyUsed = 0)
+        assertEquals(com.example.domain.model.AnimationQuotaCheck.RequiresPaidPlan, freeFull)
+
+        // Premium: 5 chapter + 2 full story included without ad; over limit requires rewarded ad
+        assertEquals(
+            com.example.domain.model.AnimationQuotaCheck.Allowed,
+            QuotaAndPlanPolicy.canCreateAnimation(PlanTier.PREMIUM, isFullStory = false, weeklyUsed = 4)
+        )
+        val premChOver = QuotaAndPlanPolicy.canCreateAnimation(PlanTier.PREMIUM, isFullStory = false, weeklyUsed = 5)
+        assertTrue(premChOver is com.example.domain.model.AnimationQuotaCheck.NeedsRewardedAd && premChOver.isOverLimit)
+        assertEquals(
+            com.example.domain.model.AnimationQuotaCheck.Allowed,
+            QuotaAndPlanPolicy.canCreateAnimation(PlanTier.PREMIUM, isFullStory = true, weeklyUsed = 1)
+        )
+        val premFullOver = QuotaAndPlanPolicy.canCreateAnimation(PlanTier.PREMIUM, isFullStory = true, weeklyUsed = 2)
+        assertTrue(premFullOver is com.example.domain.model.AnimationQuotaCheck.NeedsRewardedAd && premFullOver.isOverLimit)
+        assertEquals(
+            com.example.domain.model.AnimationQuotaCheck.Allowed,
+            QuotaAndPlanPolicy.canCreateAnimation(PlanTier.PREMIUM, isFullStory = true, weeklyUsed = 2, adConfirmed = true)
+        )
+    }
+
+    @Test
+    fun `viewModel enforces animation rewarded ads on free and allows paid full-story animation with replay`() = runTest(testDispatcher) {
+        val accountRepo = FakeAccountRepo()
+        accountRepo.accountFlow.value = accountRepo.accountFlow.value?.copy(planTier = PlanTier.FREE.name)
+        val story = Story(
+            id = "anim_story",
+            title = "A Viagem das Estrelas",
+            chapters = listOf("Era uma noite brilhante.", "Um foguete voou até a lua.")
+        )
+        val storyRepo = FakeStoryRepo()
+        storyRepo.storiesFlow.value = listOf(story)
+        val adManager = FakeAdManager()
+        val fakeDirector = object : com.example.data.ai.AnimationDirectorAi {
+            var calls = 0
+            override suspend fun directChapterAnimation(story: Story, chapterIndex: Int) = Result.success(
+                com.example.domain.model.AnimationSceneSpec(
+                    chapterIndex = chapterIndex,
+                    title = "Noite Mágica",
+                    beats = listOf("Era uma noite brilhante.")
+                )
+            ).also { calls++ }
+
+            override suspend fun directFullStoryAnimation(story: Story) = Result.success(
+                story.chapters.mapIndexed { idx, txt ->
+                    com.example.domain.model.AnimationSceneSpec(
+                        chapterIndex = idx,
+                        title = "Cena ${idx + 1}",
+                        beats = listOf(txt)
+                    )
+                }
+            ).also { calls++ }
+        }
+
+        val vm = HistoriasViewModel(
+            currentUserId = "uid1",
+            currentDisplayName = "Maria Silva",
+            currentEmail = "maria@example.com",
+            accountRepo = accountRepo,
+            storyRepo = storyRepo,
+            communityRepo = FakeCommunityRepo(),
+            storyAi = FakeStoryAi(),
+            illustrationAi = FakeIllustrationAi(),
+            exporter = FakeExporter(),
+            narrator = FakeNarrator(),
+            adManager = adManager,
+            billingService = FakePlayBillingService(),
+            animationDirector = fakeDirector
+        )
+        val job = backgroundScope.launch(testDispatcher) { vm.uiState.collect() }
+
+        // Free full-story blocked
+        vm.requestFullStoryAnimation(story)
+        testDispatcher.scheduler.advanceUntilIdle()
+        val blockedMsg = (vm.uiState.value as? com.example.ui.viewmodel.UiState.Success)?.data?.errorMessage
+        assertTrue(blockedMsg?.contains("exclusivo", ignoreCase = true) == true)
+        assertEquals(0, fakeDirector.calls)
+
+        // Free chapter triggers rewarded ad
+        vm.requestChapterAnimation(story, chapterIndex = 0)
+        assertTrue(vm.animationUiState.value.pendingAdAction != null)
+        vm.confirmAnimationRewardedAd(activity = null)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, adManager.rewardedCalls)
+        assertEquals(1, fakeDirector.calls)
+        assertEquals(1, vm.animationUsage.value.chapterAnimationsUsed)
+        assertTrue(vm.animationUiState.value.activeRecord != null)
+
+        // Replay existing animation is free (no extra ad or AI call)
+        vm.dismissAnimationPlayer()
+        vm.requestChapterAnimation(story, chapterIndex = 0)
+        assertEquals(1, adManager.rewardedCalls)
+        assertEquals(1, fakeDirector.calls)
+        assertTrue(vm.animationUiState.value.activeRecord != null)
+
+        // Upgrade to Premium: full-story works without ad
+        vm.dismissAnimationPlayer()
+        accountRepo.accountFlow.value = accountRepo.accountFlow.value?.copy(planTier = PlanTier.PREMIUM.name)
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.requestFullStoryAnimation(story)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, adManager.rewardedCalls)
+        assertEquals(2, fakeDirector.calls)
+        assertEquals(1, vm.animationUsage.value.fullStoryAnimationsUsed)
+        assertEquals(2, vm.animationUiState.value.activeRecord?.scenes?.size)
+
+        job.cancel()
+    }
+
+    @Test
     fun `paid plan gating enforces limits for parent voice, story branches, and character vault`() {
         // Parent Voice: Free blocked, Premium 5 (replacing allowed), Premium Plus unlimited
         assertEquals(

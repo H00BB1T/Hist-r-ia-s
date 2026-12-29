@@ -4,10 +4,13 @@ import android.app.Activity
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ai.AnimationDirectorAi
 import com.example.data.firebase.FirebaseAccountRepository
 import com.example.data.preferences.ReadingAchievementsRepository
+import com.example.data.preferences.StoryAnimationRepository
 import com.example.domain.model.AccountTransaction
 import com.example.domain.model.AgeGroup
+import com.example.domain.model.AnimationQuotaCheck
 import com.example.domain.model.CharacterVaultQuotaCheck
 import com.example.domain.model.ChildAchievementProgress
 import com.example.domain.model.ChildProfile
@@ -19,6 +22,7 @@ import com.example.domain.model.MagicWordDefinition
 import com.example.domain.model.NarrationVoicePreset
 import com.example.domain.model.ParentVoiceQuotaCheck
 import com.example.domain.model.ParentVoiceRecording
+import com.example.domain.model.PendingAnimationAdAction
 import com.example.domain.model.PlanTier
 import com.example.domain.model.PublicStory
 import com.example.domain.model.RemotePlanConfig
@@ -26,6 +30,7 @@ import com.example.domain.model.ReportStatus
 import com.example.domain.model.SavedCharacter
 import com.example.domain.model.SoundCueQuotaCheck
 import com.example.domain.model.Story
+import com.example.domain.model.StoryAnimationRecord
 import com.example.domain.model.StoryBranchChoice
 import com.example.domain.model.StoryBranchQuotaCheck
 import com.example.domain.model.StoryGenerationRequest
@@ -36,6 +41,7 @@ import com.example.domain.model.StoryReaction
 import com.example.domain.model.StorySoundCue
 import com.example.domain.model.UserAccount
 import com.example.domain.model.VisualStyle
+import com.example.domain.model.WeeklyAnimationUsage
 import com.example.domain.service.AccountRepository
 import com.example.domain.service.AdDisplayOutcome
 import com.example.domain.service.AdMonetizationManager
@@ -188,6 +194,14 @@ data class StoryBranchUiState(
     val errorMessage: String? = null
 )
 
+data class StoryAnimationUiState(
+    val isGeneratingChapter: Int? = null,
+    val isGeneratingFullStory: Boolean = false,
+    val pendingAdAction: PendingAnimationAdAction? = null,
+    val isShowingAd: Boolean = false,
+    val activeRecord: StoryAnimationRecord? = null
+)
+
 data class HistoriasMainUiState(
     val account: UserAccount? = null,
     val children: List<ChildProfile> = emptyList(),
@@ -246,7 +260,9 @@ class HistoriasViewModel(
     private val soundPlayer: StorySoundPlayer? = null,
     private val parentVoiceRepo: ParentVoiceRepository? = null,
     private val parentVoiceEngine: ParentVoiceEngine? = null,
-    private val characterVaultRepo: CharacterVaultRepository? = null
+    private val characterVaultRepo: CharacterVaultRepository? = null,
+    private val animationDirector: AnimationDirectorAi? = null,
+    private val animationRepo: StoryAnimationRepository? = null
 ) : ViewModel() {
 
     companion object {
@@ -317,6 +333,29 @@ class HistoriasViewModel(
                 started = SharingStarted.Eagerly,
                 initialValue = emptyList()
             )
+
+    private val _inMemoryAnimations = MutableStateFlow<Map<String, StoryAnimationRecord>>(emptyMap())
+    val savedAnimations: StateFlow<Map<String, StoryAnimationRecord>> =
+        (animationRepo?.animations ?: _inMemoryAnimations)
+            .safeToResult(emptyMap())
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = emptyMap()
+            )
+
+    private val _inMemoryAnimationUsage = MutableStateFlow(WeeklyAnimationUsage())
+    val animationUsage: StateFlow<WeeklyAnimationUsage> =
+        (animationRepo?.weeklyUsage ?: _inMemoryAnimationUsage)
+            .safeToResult(WeeklyAnimationUsage())
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = WeeklyAnimationUsage()
+            )
+
+    private val _animationUiState = MutableStateFlow(StoryAnimationUiState())
+    val animationUiState: StateFlow<StoryAnimationUiState> = _animationUiState.asStateFlow()
 
     private var narratingStoryId: String? = null
     private var lastAutoPlayedSoundKey: String? = null
@@ -2269,6 +2308,162 @@ class HistoriasViewModel(
             )
         }
         _snackbarMessage.value = "${character.name} adicionado à sua história!"
+    }
+
+    fun requestChapterAnimation(story: Story, chapterIndex: Int, regenerate: Boolean = false) {
+        val safeIdx = chapterIndex.coerceIn(0, (story.chapters.size - 1).coerceAtLeast(0))
+        val key = "${story.id}_ch$safeIdx"
+        val existing = savedAnimations.value[key]
+        if (!regenerate && existing != null) {
+            openAnimationPlayer(existing)
+            return
+        }
+        requestAnimationWithQuota(story, isFullStory = false, chapterIndex = safeIdx, regenerate = regenerate)
+    }
+
+    fun requestFullStoryAnimation(story: Story, regenerate: Boolean = false) {
+        val key = "${story.id}_full"
+        val existing = savedAnimations.value[key]
+        if (!regenerate && existing != null) {
+            openAnimationPlayer(existing)
+            return
+        }
+        requestAnimationWithQuota(story, isFullStory = true, chapterIndex = -1, regenerate = regenerate)
+    }
+
+    private fun requestAnimationWithQuota(
+        story: Story,
+        isFullStory: Boolean,
+        chapterIndex: Int,
+        regenerate: Boolean
+    ) {
+        val data = (uiState.value as? UiState.Success)?.data
+        val tier = data?.account?.tierEnum ?: PlanTier.FREE
+        val planConfig = data?.planConfig ?: RemotePlanConfig()
+        val usage = animationUsage.value
+        val used = if (isFullStory) usage.fullStoryAnimationsUsed else usage.chapterAnimationsUsed
+        when (
+            val check = QuotaAndPlanPolicy.canCreateAnimation(
+                tier = tier,
+                isFullStory = isFullStory,
+                weeklyUsed = used,
+                config = planConfig,
+                adConfirmed = false
+            )
+        ) {
+            AnimationQuotaCheck.RequiresPaidPlan -> {
+                _errorMessage.value = "O Filme Completo da História é exclusivo dos planos Premium e Premium Plus."
+            }
+            is AnimationQuotaCheck.NeedsRewardedAd -> {
+                _animationUiState.update {
+                    it.copy(
+                        pendingAdAction = PendingAnimationAdAction(
+                            story = story,
+                            isFullStory = isFullStory,
+                            chapterIndex = chapterIndex,
+                            isOverLimit = check.isOverLimit,
+                            weeklyUsed = check.weeklyUsed,
+                            weeklyLimit = check.weeklyLimit,
+                            regenerate = regenerate
+                        )
+                    )
+                }
+            }
+            AnimationQuotaCheck.Allowed -> {
+                executeGenerateAnimation(story, isFullStory, chapterIndex)
+            }
+        }
+    }
+
+    fun confirmAnimationRewardedAd(activity: Activity?) {
+        val pending = _animationUiState.value.pendingAdAction ?: return
+        viewModelScope.launch {
+            _animationUiState.update { it.copy(isShowingAd = true) }
+            val outcome = adManager.showRewardedAd(activity)
+            _animationUiState.update { it.copy(isShowingAd = false) }
+            when (outcome) {
+                AdDisplayOutcome.Completed -> {
+                    _animationUiState.update { it.copy(pendingAdAction = null) }
+                    executeGenerateAnimation(pending.story, pending.isFullStory, pending.chapterIndex)
+                }
+                AdDisplayOutcome.DismissedBeforeReward -> {
+                    _errorMessage.value = "Assista ao anúncio até o fim para liberar a mini animação."
+                }
+                is AdDisplayOutcome.Unavailable -> {
+                    _errorMessage.value = outcome.reason
+                }
+            }
+        }
+    }
+
+    fun dismissAnimationAdDialog() {
+        if (_animationUiState.value.isShowingAd) return
+        _animationUiState.update { it.copy(pendingAdAction = null) }
+    }
+
+    private fun executeGenerateAnimation(story: Story, isFullStory: Boolean, chapterIndex: Int) {
+        val director = animationDirector
+        if (director == null) {
+            _errorMessage.value = "Diretor de animação indisponível no momento."
+            return
+        }
+        viewModelScope.launch {
+            _animationUiState.update {
+                it.copy(
+                    isGeneratingChapter = if (isFullStory) null else chapterIndex,
+                    isGeneratingFullStory = isFullStory
+                )
+            }
+            val scenesResult = if (isFullStory) {
+                director.directFullStoryAnimation(story)
+            } else {
+                director.directChapterAnimation(story, chapterIndex).map { listOf(it) }
+            }
+            _animationUiState.update {
+                it.copy(isGeneratingChapter = null, isGeneratingFullStory = false)
+            }
+            scenesResult.onSuccess { scenes ->
+                val record = StoryAnimationRecord(
+                    storyId = story.id,
+                    isFullStory = isFullStory,
+                    chapterIndex = if (isFullStory) -1 else chapterIndex,
+                    scenes = scenes,
+                    createdAtEpochMs = System.currentTimeMillis()
+                )
+                if (animationRepo != null) {
+                    animationRepo.saveAnimation(record)
+                    animationRepo.recordUsage(isFullStory)
+                } else {
+                    _inMemoryAnimations.update { it + (record.storageKey to record) }
+                    _inMemoryAnimationUsage.update { current ->
+                        if (isFullStory) current.copy(fullStoryAnimationsUsed = current.fullStoryAnimationsUsed + 1)
+                        else current.copy(chapterAnimationsUsed = current.chapterAnimationsUsed + 1)
+                    }
+                }
+                openAnimationPlayer(record)
+            }.onFailure { err ->
+                _errorMessage.value = err.localizedMessage ?: "Não foi possível gerar a mini animação."
+            }
+        }
+    }
+
+    fun openAnimationPlayer(record: StoryAnimationRecord) {
+        narrator.stop()
+        parentVoiceEngine?.stopPlayback()
+        _animationUiState.update { it.copy(activeRecord = record) }
+    }
+
+    fun dismissAnimationPlayer() {
+        soundPlayer?.stop()
+        _animationUiState.update { it.copy(activeRecord = null) }
+    }
+
+    fun playAnimationSound(soundType: InteractiveSoundType) {
+        soundPlayer?.playSound(soundType, cueId = "anim_${soundType.name}")
+    }
+
+    fun stopAnimationSound() {
+        soundPlayer?.stop()
     }
 
     override fun onCleared() {

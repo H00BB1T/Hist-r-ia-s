@@ -264,12 +264,19 @@ fun PlansAndCreditsScreen(
                         }
                     )
                     PlanBullet("Baú de Personagens: até ${quota.maxSavedCharacters} heróis")
+                    PlanBullet(
+                        if (quota.weeklyFullStoryAnimationsLimit == 0) {
+                            "Animação: ${quota.weeklyChapterAnimationsLimit} cap./sem. (com anúncio)"
+                        } else {
+                            "Animação: ${quota.weeklyChapterAnimationsLimit} cap. + ${quota.weeklyFullStoryAnimationsLimit} filmes/sem."
+                        }
+                    )
                     if (tier == PlanTier.FREE) {
                         PlanBullet("Anúncio familiar ao criar histórias")
                         PlanBullet("Extras além da cota via anúncios")
                     } else {
                         PlanBullet("Criação 100% sem anúncios")
-                        PlanBullet("Ilustrações extras opcionais via anúncio")
+                        PlanBullet("Extras opcionais via anúncio premiado")
                     }
 
                     Spacer(modifier = Modifier.height(4.dp))
